@@ -96,7 +96,9 @@ export interface PlayerState {
 
 export interface PursuerState {
   active: boolean;
-  warningLevel: number; // 0..1 before swoop
+  warningLevel: number; // 0..1 before strike
+  freezeProgress: number; // 0..1 world freeze transition
+  capturedPlayer: boolean;
   x: number;
   y: number;
   z: number;
@@ -110,7 +112,6 @@ export interface GameSnapshot {
   totalCoins: number;
   isNewBest: boolean;
   gameOverReason: GameOverReason | null;
-  pursuerWarning: number;
   selectedSkin: SkinId;
   unlockedSkins: SkinId[];
 }
@@ -131,7 +132,7 @@ export const LANE_LENGTH = WORLD_HALF_WIDTH * 2 + 1;
 export const WRAP_LIMIT = WORLD_HALF_WIDTH + 4;
 export const WRAP_SPAN = WRAP_LIMIT * 2;
 export const FIXED_DT = 1 / 60;
-export const HOP_DURATION = 0.115;
+export const HOP_DURATION = 0.155;
 
 export const SKINS: readonly SkinDefinition[] = [
   {

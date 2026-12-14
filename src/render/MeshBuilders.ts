@@ -911,62 +911,243 @@ export function buildCoinModel(
   palette: MaterialPalette,
 ): THREE.Group {
   const group = new THREE.Group();
-  addPart(
+  // Golden foil cup wrapper
+  addVoxelBox(
     group,
-    geo.cylinder8,
+    geo,
     palette.coinGold,
-    [0, 0.36, 0],
-    [0.44, 0.1, 0.44],
-    [Math.PI / 2, 0, 0],
+    palette.outline,
+    [0, 0.21, 0],
+    [0.44, 0.14, 0.44],
   );
-  addPart(
+  // Rich dark-chocolate praline center
+  addVoxelBox(
     group,
-    geo.octa,
-    palette.coinCore,
-    [0, 0.36, 0],
-    [0.24, 0.24, 0.18],
+    geo,
+    palette.pralineChoc,
+    palette.outline,
+    [0, 0.37, 0],
+    [0.36, 0.22, 0.36],
+  );
+  // Cherry-liqueur glaze cap
+  addVoxelBox(
+    group,
+    geo,
+    palette.pralineCherry,
+    palette.outline,
+    [0, 0.51, 0],
+    [0.24, 0.08, 0.24],
+  );
+  // White cream icing swirl dot on top
+  addVoxelBox(
+    group,
+    geo,
+    palette.pralineCream,
+    palette.outline,
+    [0, 0.57, 0],
+    [0.11, 0.06, 0.11],
     [0, 0, 0],
     false,
   );
   return group;
 }
 
-export function buildHawkModel(geo: SharedGeometries): {
+export function buildPenguinModel(geo: SharedGeometries): {
   group: THREE.Group;
   leftWing: THREE.Group;
   rightWing: THREE.Group;
   dispose: () => void;
 } {
   const group = new THREE.Group();
-  const outlineMat = new THREE.LineBasicMaterial({ color: 0x1a1715 });
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
+  const outlineMat = new THREE.LineBasicMaterial({ color: 0x16181f });
+  const blackMat = new THREE.MeshStandardMaterial({
+    color: 0x222633,
+    roughness: 0.78,
+    flatShading: true,
+  });
+  const whiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf3f5f8,
     roughness: 0.72,
     flatShading: true,
   });
-  const wingMat = new THREE.MeshStandardMaterial({
-    color: 0x92400e,
-    roughness: 0.75,
+  const orangeMat = new THREE.MeshStandardMaterial({
+    color: 0xf09d24,
+    roughness: 0.48,
     flatShading: true,
   });
-  const beakMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    roughness: 0.4,
+  const redMat = new THREE.MeshStandardMaterial({
+    color: 0xd93c34,
+    roughness: 0.46,
     flatShading: true,
   });
 
-  addVoxelBox(group, geo, bodyMat, outlineMat, [0, 0, 0], [0.42, 0.3, 0.9]);
-  addVoxelBox(group, geo, bodyMat, outlineMat, [0, 0.06, -0.52], [0.3, 0.24, 0.32]);
-  addVoxelBox(group, geo, beakMat, outlineMat, [0, 0.03, -0.74], [0.14, 0.12, 0.2]);
+  // Stepped orange webbed feet (ankle blocks + wide 3-pixel base toes)
+  addVoxelBox(
+    group,
+    geo,
+    orangeMat,
+    outlineMat,
+    [-0.17, 0.09, -0.05],
+    [0.16, 0.08, 0.16],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    orangeMat,
+    outlineMat,
+    [0.17, 0.09, -0.05],
+    [0.16, 0.08, 0.16],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    orangeMat,
+    outlineMat,
+    [-0.2, 0.03, -0.11],
+    [0.24, 0.06, 0.24],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    orangeMat,
+    outlineMat,
+    [0.2, 0.03, -0.11],
+    [0.24, 0.06, 0.24],
+  );
 
+  // Chunky Schwarz torso + stepped hip base
+  addVoxelBox(group, geo, blackMat, outlineMat, [0, 0.15, 0.02], [0.56, 0.09, 0.44]);
+  addVoxelBox(group, geo, blackMat, outlineMat, [0, 0.45, 0.02], [0.66, 0.54, 0.46]);
+
+  // Rounded Weiss belly patch on front (-Z)
+  addVoxelBox(
+    group,
+    geo,
+    whiteMat,
+    outlineMat,
+    [0, 0.43, -0.225],
+    [0.42, 0.42, 0.05],
+    [0, 0, 0],
+    false,
+  );
+  addVoxelBox(
+    group,
+    geo,
+    whiteMat,
+    outlineMat,
+    [0, 0.66, -0.225],
+    [0.3, 0.06, 0.05],
+    [0, 0, 0],
+    false,
+  );
+  addVoxelBox(
+    group,
+    geo,
+    whiteMat,
+    outlineMat,
+    [0, 0.2, -0.225],
+    [0.3, 0.06, 0.05],
+    [0, 0, 0],
+    false,
+  );
+
+  // Red star-pin ("roter Stern-Pin") on upper chest (viewer's left when facing camera)
+  addVoxelBox(
+    group,
+    geo,
+    redMat,
+    outlineMat,
+    [0.11, 0.51, -0.255],
+    [0.08, 0.08, 0.03],
+    [0, 0, 0],
+    false,
+  );
+
+  // Rounded stepped Schwarz voxel head
+  addVoxelBox(group, geo, blackMat, outlineMat, [0, 0.9, 0.01], [0.62, 0.34, 0.44]);
+  addVoxelBox(group, geo, blackMat, outlineMat, [0, 1.1, 0.01], [0.48, 0.08, 0.36]);
+
+  // Expressive white pixel-block eyes (notched outer-tall L-shape)
+  addPart(
+    group,
+    geo.unitBox,
+    whiteMat,
+    [-0.17, 0.94, -0.215],
+    [0.065, 0.13, 0.03],
+    [0, 0, 0],
+    false,
+  );
+  addPart(
+    group,
+    geo.unitBox,
+    whiteMat,
+    [-0.11, 0.97, -0.215],
+    [0.065, 0.065, 0.03],
+    [0, 0, 0],
+    false,
+  );
+  addPart(
+    group,
+    geo.unitBox,
+    whiteMat,
+    [0.17, 0.94, -0.215],
+    [0.065, 0.13, 0.03],
+    [0, 0, 0],
+    false,
+  );
+  addPart(
+    group,
+    geo.unitBox,
+    whiteMat,
+    [0.11, 0.97, -0.215],
+    [0.065, 0.065, 0.03],
+    [0, 0, 0],
+    false,
+  );
+
+  // Stepped orange beak (wide upper bar + narrow lower tip)
+  addVoxelBox(group, geo, orangeMat, outlineMat, [0, 0.8, -0.245], [0.24, 0.07, 0.12]);
+  addVoxelBox(group, geo, orangeMat, outlineMat, [0, 0.74, -0.245], [0.12, 0.06, 0.12]);
+
+  // Stepped Schwarz flippers
   const leftWing = new THREE.Group();
-  leftWing.position.set(-0.2, 0.06, 0);
-  addVoxelBox(leftWing, geo, wingMat, outlineMat, [-0.55, 0, 0.04], [1.1, 0.08, 0.45]);
+  leftWing.position.set(-0.35, 0.5, 0.02);
+  addVoxelBox(
+    leftWing,
+    geo,
+    blackMat,
+    outlineMat,
+    [-0.07, -0.06, 0],
+    [0.14, 0.36, 0.24],
+  );
+  addVoxelBox(
+    leftWing,
+    geo,
+    blackMat,
+    outlineMat,
+    [-0.15, -0.08, 0],
+    [0.08, 0.24, 0.2],
+  );
   group.add(leftWing);
 
   const rightWing = new THREE.Group();
-  rightWing.position.set(0.2, 0.06, 0);
-  addVoxelBox(rightWing, geo, wingMat, outlineMat, [0.55, 0, 0.04], [1.1, 0.08, 0.45]);
+  rightWing.position.set(0.35, 0.5, 0.02);
+  addVoxelBox(
+    rightWing,
+    geo,
+    blackMat,
+    outlineMat,
+    [0.07, -0.06, 0],
+    [0.14, 0.36, 0.24],
+  );
+  addVoxelBox(
+    rightWing,
+    geo,
+    blackMat,
+    outlineMat,
+    [0.15, -0.08, 0],
+    [0.08, 0.24, 0.2],
+  );
   group.add(rightWing);
 
   return {
@@ -975,9 +1156,10 @@ export function buildHawkModel(geo: SharedGeometries): {
     rightWing,
     dispose: () => {
       outlineMat.dispose();
-      bodyMat.dispose();
-      wingMat.dispose();
-      beakMat.dispose();
+      blackMat.dispose();
+      whiteMat.dispose();
+      orangeMat.dispose();
+      redMat.dispose();
     },
   };
 }

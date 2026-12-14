@@ -156,14 +156,14 @@ describe('GameSimulation', () => {
     expect(sim.score).toBe(1);
     expect(sim.player.row).toBe(1);
 
-    // Waiting 6.5 seconds must not trigger an invisible offscreen death
-    for (let i = 0; i < 60 * 6.5; i++) {
+    // Waiting 1.4 seconds must not trigger an invisible offscreen death
+    for (let i = 0; i < 60 * 1.4; i++) {
       sim.step(1 / 60);
     }
     expect(sim.phase).toBe('playing');
 
-    // Standing idle past 8.5s total -> pursuer hawk ends run
-    for (let i = 0; i < 60 * 3; i++) {
+    // Standing idle past 3.2s total -> Penguin ends run
+    for (let i = 0; i < 60 * 2.2; i++) {
       sim.step(1 / 60);
     }
     expect(sim.phase).toBe('gameover');
@@ -219,5 +219,48 @@ describe('GameSimulation', () => {
     sim.queueHop('up');
     expect(sim.player.isHopping).toBe(true);
     expect(sim.player.targetCol).toBe(PLAYABLE_HALF_WIDTH);
+  });
+
+  it('triggers Penguin to freeze the world, grab the player, and drag them backwards', () => {
+    const sim = new GameSimulation();
+    sim.resetWorld(5150);
+    sim.phase = 'playing';
+
+    // Advance camera forward and place player back past the tighter bottom edge threshold
+    sim.cameraRow = 10;
+    sim.player.row = 7;
+    sim.player.z = -7;
+    sim.step(1 / 60);
+
+    expect(sim.phase).toBe('gameover');
+    expect(sim.gameOverReason).toBe('pursuer');
+    expect(sim.pursuer.active).toBe(true);
+
+    // Find a moving road vehicle or river log to verify lanes freeze solid
+    const movingLane = [...sim.lanes.values()].find(
+      (l) =>
+        (l.type === 'road' && l.vehicles.length > 0) ||
+        (l.type === 'river' && !l.hasLilyPads && l.riverItems.length > 0),
+    );
+    const initialMovingX =
+      movingLane?.type === 'road'
+        ? movingLane.vehicles[0].x
+        : movingLane?.riverItems[0]?.x;
+
+    const startZ = sim.player.z;
+    for (let i = 0; i < 45; i++) {
+      sim.step(1 / 60);
+    }
+    expect(sim.pursuer.freezeProgress).toBeGreaterThan(0.9);
+    expect(sim.pursuer.capturedPlayer).toBe(true);
+    expect(sim.player.z).toBeGreaterThan(startZ);
+
+    if (movingLane && initialMovingX !== undefined) {
+      const currentMovingX =
+        movingLane.type === 'road'
+          ? movingLane.vehicles[0].x
+          : movingLane.riverItems[0].x;
+      expect(currentMovingX).toBe(initialMovingX);
+    }
   });
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Coins, Pause, Volume2, VolumeX } from 'lucide-react';
+import { Candy, Pause, Volume2, VolumeX } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 
 interface GameHUDProps {
@@ -8,7 +8,6 @@ interface GameHUDProps {
   highScore: number;
   coins: number;
   muted: boolean;
-  pursuerWarning: number;
   onToggleMute: () => void;
   onPause: () => void;
 }
@@ -19,7 +18,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   highScore,
   coins,
   muted,
-  pursuerWarning,
   onToggleMute,
   onPause,
 }) => {
@@ -42,7 +40,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
           <div className="h-8 w-px bg-white/15" aria-hidden="true" />
           <div className="flex items-center gap-1.5">
-            <Coins className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <Candy className="h-4 w-4 text-rose-400" aria-hidden="true" />
             <span className="font-mono-num text-base font-bold text-amber-200 sm:text-lg">
               {coins}
             </span>
@@ -74,16 +72,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </button>
         </div>
       </div>
-
-      {pursuerWarning > 0.1 && (
-        <div className="mx-auto mb-3 flex items-center gap-2 rounded-xl border border-rose-400/50 bg-rose-950/90 px-4 py-2 text-xs font-semibold text-rose-100 shadow-lg sm:text-sm">
-          <AlertTriangle
-            className="h-4 w-4 shrink-0 text-amber-300"
-            aria-hidden="true"
-          />
-          <span>{t.dangerHawk}</span>
-        </div>
-      )}
     </div>
   );
 };

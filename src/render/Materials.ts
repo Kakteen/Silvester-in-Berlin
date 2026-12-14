@@ -29,6 +29,9 @@ export interface MaterialPalette {
   lilyFlower: THREE.MeshStandardMaterial;
   coinGold: THREE.MeshStandardMaterial;
   coinCore: THREE.MeshStandardMaterial;
+  pralineChoc: THREE.MeshStandardMaterial;
+  pralineCherry: THREE.MeshStandardMaterial;
+  pralineCream: THREE.MeshStandardMaterial;
   wheelTire: THREE.MeshStandardMaterial;
   wheelRim: THREE.MeshStandardMaterial;
   glass: THREE.MeshPhysicalMaterial;
@@ -40,6 +43,7 @@ export interface MaterialPalette {
   signalPole: THREE.MeshStandardMaterial;
   shadowMat: THREE.MeshBasicMaterial;
   waterTexture: THREE.CanvasTexture;
+  applyFreeze: (amount: number) => void;
   dispose: () => void;
 }
 
@@ -409,6 +413,32 @@ export function createMaterialPalette(maxAniso: number): MaterialPalette {
         emissiveIntensity: 0.35,
       }),
     ),
+    pralineChoc: track(
+      new THREE.MeshStandardMaterial({
+        color: 0x5c2d16,
+        roughness: 0.32,
+        metalness: 0.08,
+        flatShading: true,
+      }),
+    ),
+    pralineCherry: track(
+      new THREE.MeshStandardMaterial({
+        color: 0xe11d48,
+        roughness: 0.2,
+        metalness: 0.12,
+        emissive: 0x881337,
+        emissiveIntensity: 0.25,
+        flatShading: true,
+      }),
+    ),
+    pralineCream: track(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff7ed,
+        roughness: 0.4,
+        metalness: 0.02,
+        flatShading: true,
+      }),
+    ),
     wheelTire: track(
       new THREE.MeshStandardMaterial({
         color: 0x1e2229,
@@ -491,10 +521,210 @@ export function createMaterialPalette(maxAniso: number): MaterialPalette {
       }),
     ),
     waterTexture: waterTex,
+    applyFreeze: () => {},
     dispose: () => {
       textures.forEach((t) => t.dispose());
       materials.forEach((m) => m.dispose());
     },
+  };
+
+  // Capture base colors & setup full-world ice transition
+  const freezeTargets: Array<{
+    mat: THREE.MeshStandardMaterial;
+    baseColor: THREE.Color;
+    iceColor: THREE.Color;
+    baseRoughness: number;
+    iceRoughness: number;
+    iceEmissive?: THREE.Color;
+    iceEmissiveIntensity?: number;
+  }> = [
+    {
+      mat: palette.grassLight,
+      baseColor: palette.grassLight.color.clone(),
+      iceColor: new THREE.Color(0xf0f9ff),
+      baseRoughness: 0.88,
+      iceRoughness: 0.24,
+      iceEmissive: new THREE.Color(0xe0f2fe),
+      iceEmissiveIntensity: 0.48,
+    },
+    {
+      mat: palette.grassDark,
+      baseColor: palette.grassDark.color.clone(),
+      iceColor: new THREE.Color(0xe0f2fe),
+      baseRoughness: 0.9,
+      iceRoughness: 0.26,
+      iceEmissive: new THREE.Color(0xbae6fd),
+      iceEmissiveIntensity: 0.42,
+    },
+    {
+      mat: palette.grassBorder,
+      baseColor: palette.grassBorder.color.clone(),
+      iceColor: new THREE.Color(0xcbeafe),
+      baseRoughness: 0.92,
+      iceRoughness: 0.28,
+      iceEmissive: new THREE.Color(0xbae6fd),
+      iceEmissiveIntensity: 0.34,
+    },
+    {
+      mat: palette.stepPad,
+      baseColor: palette.stepPad.color.clone(),
+      iceColor: new THREE.Color(0xffffff),
+      baseRoughness: 0.84,
+      iceRoughness: 0.2,
+      iceEmissive: new THREE.Color(0xf0f9ff),
+      iceEmissiveIntensity: 0.45,
+    },
+    {
+      mat: palette.trailPost,
+      baseColor: palette.trailPost.color.clone(),
+      iceColor: new THREE.Color(0xcde6f5),
+      baseRoughness: 0.82,
+      iceRoughness: 0.3,
+      iceEmissive: new THREE.Color(0xe0f2fe),
+      iceEmissiveIntensity: 0.26,
+    },
+    {
+      mat: palette.road,
+      baseColor: palette.road.color.clone(),
+      iceColor: new THREE.Color(0xd6eefc),
+      baseRoughness: 0.82,
+      iceRoughness: 0.14,
+      iceEmissive: new THREE.Color(0xbae6fd),
+      iceEmissiveIntensity: 0.38,
+    },
+    {
+      mat: palette.roadCurb,
+      baseColor: palette.roadCurb.color.clone(),
+      iceColor: new THREE.Color(0xb6dcf2),
+      baseRoughness: 0.82,
+      iceRoughness: 0.2,
+      iceEmissive: new THREE.Color(0x93c5fd),
+      iceEmissiveIntensity: 0.3,
+    },
+    {
+      mat: palette.railBallast,
+      baseColor: palette.railBallast.color.clone(),
+      iceColor: new THREE.Color(0xe0f2fe),
+      baseRoughness: 0.94,
+      iceRoughness: 0.28,
+      iceEmissive: new THREE.Color(0xe0f2fe),
+      iceEmissiveIntensity: 0.38,
+    },
+    {
+      mat: palette.railSleeper,
+      baseColor: palette.railSleeper.color.clone(),
+      iceColor: new THREE.Color(0xb9dbf0),
+      baseRoughness: 0.86,
+      iceRoughness: 0.28,
+      iceEmissive: new THREE.Color(0xbae6fd),
+      iceEmissiveIntensity: 0.28,
+    },
+    {
+      mat: palette.water,
+      baseColor: palette.water.color.clone(),
+      iceColor: new THREE.Color(0xcef3ff),
+      baseRoughness: 0.16,
+      iceRoughness: 0.05,
+      iceEmissive: new THREE.Color(0x7dd3fc),
+      iceEmissiveIntensity: 0.42,
+    },
+    {
+      mat: palette.bark,
+      baseColor: palette.bark.color.clone(),
+      iceColor: new THREE.Color(0xb9d9eb),
+      baseRoughness: 0.88,
+      iceRoughness: 0.3,
+      iceEmissive: new THREE.Color(0xe0f2fe),
+      iceEmissiveIntensity: 0.28,
+    },
+    {
+      mat: palette.woodEnd,
+      baseColor: palette.woodEnd.color.clone(),
+      iceColor: new THREE.Color(0xe0f4ff),
+      baseRoughness: 0.76,
+      iceRoughness: 0.24,
+      iceEmissive: new THREE.Color(0xf0f9ff),
+      iceEmissiveIntensity: 0.32,
+    },
+    {
+      mat: palette.rock,
+      baseColor: palette.rock.color.clone(),
+      iceColor: new THREE.Color(0xe0f2fe),
+      baseRoughness: 0.78,
+      iceRoughness: 0.24,
+      iceEmissive: new THREE.Color(0xe0f2fe),
+      iceEmissiveIntensity: 0.34,
+    },
+    {
+      mat: palette.rockMoss,
+      baseColor: palette.rockMoss.color.clone(),
+      iceColor: new THREE.Color(0xf8fcff),
+      baseRoughness: 0.86,
+      iceRoughness: 0.24,
+      iceEmissive: new THREE.Color(0xf0f9ff),
+      iceEmissiveIntensity: 0.42,
+    },
+    {
+      mat: palette.spaetiWall,
+      baseColor: palette.spaetiWall.color.clone(),
+      iceColor: new THREE.Color(0xd2ebfa),
+      baseRoughness: 0.78,
+      iceRoughness: 0.26,
+      iceEmissive: new THREE.Color(0xbae6fd),
+      iceEmissiveIntensity: 0.26,
+    },
+    {
+      mat: palette.spaetiRoof,
+      baseColor: palette.spaetiRoof.color.clone(),
+      iceColor: new THREE.Color(0xe0f4ff),
+      baseRoughness: 0.62,
+      iceRoughness: 0.24,
+      iceEmissive: new THREE.Color(0xf0f9ff),
+      iceEmissiveIntensity: 0.36,
+    },
+    {
+      mat: palette.altpapierBlue,
+      baseColor: palette.altpapierBlue.color.clone(),
+      iceColor: new THREE.Color(0x9bd8f5),
+      baseRoughness: 0.65,
+      iceRoughness: 0.2,
+      iceEmissive: new THREE.Color(0xbae6fd),
+      iceEmissiveIntensity: 0.26,
+    },
+    {
+      mat: palette.lilyPad,
+      baseColor: palette.lilyPad.color.clone(),
+      iceColor: new THREE.Color(0xe6f7ff),
+      baseRoughness: 0.58,
+      iceRoughness: 0.18,
+      iceEmissive: new THREE.Color(0xe0f2fe),
+      iceEmissiveIntensity: 0.38,
+    },
+    ...palette.foliage.map((f) => ({
+      mat: f,
+      baseColor: f.color.clone(),
+      iceColor: new THREE.Color(0xf0f9ff),
+      baseRoughness: 0.82,
+      iceRoughness: 0.24,
+      iceEmissive: new THREE.Color(0xf0f9ff),
+      iceEmissiveIntensity: 0.46,
+    })),
+  ];
+
+  let lastFreeze = -1;
+  palette.applyFreeze = (rawAmount: number) => {
+    const amount = Math.max(0, Math.min(1, rawAmount));
+    if (Math.abs(amount - lastFreeze) < 0.004) return;
+    lastFreeze = amount;
+    for (const entry of freezeTargets) {
+      entry.mat.color.lerpColors(entry.baseColor, entry.iceColor, amount);
+      entry.mat.roughness =
+        entry.baseRoughness + (entry.iceRoughness - entry.baseRoughness) * amount;
+      if (entry.iceEmissive && entry.iceEmissiveIntensity !== undefined) {
+        entry.mat.emissive.copy(entry.iceEmissive);
+        entry.mat.emissiveIntensity = entry.iceEmissiveIntensity * amount;
+      }
+    }
   };
 
   return palette;

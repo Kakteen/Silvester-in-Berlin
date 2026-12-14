@@ -30,7 +30,6 @@ export default function App() {
     totalCoins: prefs.totalCoins,
     isNewBest: false,
     gameOverReason: null,
-    pursuerWarning: 0,
     selectedSkin: prefs.selectedSkin,
     unlockedSkins: prefs.unlockedSkins,
   }));
@@ -41,6 +40,7 @@ export default function App() {
   const simRef = useRef<GameSimulation | null>(null);
   const rendererRef = useRef<ThreeRenderer | null>(null);
   const audioRef = useRef<AudioEngine | null>(null);
+  const gameOverTimerRef = useRef<number | null>(null);
   const prefsRef = useRef<UserPreferences>(prefs);
   prefsRef.current = prefs;
 
@@ -59,7 +59,6 @@ export default function App() {
         totalCoins: p.totalCoins,
         isNewBest,
         gameOverReason: sim.gameOverReason,
-        pursuerWarning: sim.pursuer.warningLevel,
         selectedSkin: p.selectedSkin,
         unlockedSkins: p.unlockedSkins,
       });
@@ -111,6 +110,10 @@ export default function App() {
         audio.playCrash();
         threeRenderer.spawnBurst(x, z, 'crash');
       },
+      onFreeze: (x, z) => {
+        audio.playFreeze();
+        threeRenderer.spawnBurst(x, z, 'ice');
+      },
       onTrainWarning: () => {
         audio.playTrainWarning();
       },
@@ -128,7 +131,7 @@ export default function App() {
           totalCoins: prefsRef.current.totalCoins,
         }));
       },
-      onGameOver: (_reason, score) => {
+      onGameOver: (reason, score) => {
         const isNewBest = score > prefsRef.current.highScore;
         if (isNewBest) {
           const updated: UserPreferences = {
@@ -139,7 +142,18 @@ export default function App() {
           setPrefs(updated);
           savePreferences(updated);
         }
-        syncSnapshotFromSim('gameover', isNewBest);
+        if (gameOverTimerRef.current !== null) {
+          window.clearTimeout(gameOverTimerRef.current);
+          gameOverTimerRef.current = null;
+        }
+        if (reason === 'pursuer' && !sim.reducedMotion) {
+          gameOverTimerRef.current = window.setTimeout(() => {
+            gameOverTimerRef.current = null;
+            syncSnapshotFromSim('gameover', isNewBest);
+          }, 950);
+        } else {
+          syncSnapshotFromSim('gameover', isNewBest);
+        }
       },
     });
     sim.reducedMotion = prefsRef.current.reducedMotion;
@@ -159,6 +173,10 @@ export default function App() {
       },
       onQuickRestart: () => {
         if (sim.phase === 'gameover') {
+          if (gameOverTimerRef.current !== null) {
+            window.clearTimeout(gameOverTimerRef.current);
+            gameOverTimerRef.current = null;
+          }
           sim.startRun();
           syncSnapshotFromSim('playing');
         }
@@ -192,7 +210,6 @@ export default function App() {
     let disposed = false;
     let lastTime = performance.now();
     let accumulator = 0;
-    let lastWarnUi = 0;
 
     const afterDraw = (cb: () => void) => {
       const gl = threeRenderer.renderer.getContext() as WebGL2RenderingContext;
@@ -223,17 +240,6 @@ export default function App() {
         accumulator -= FIXED_DT;
       }
 
-      if (
-        sim.phase === 'playing' &&
-        Math.abs(sim.pursuer.warningLevel - lastWarnUi) > 0.08
-      ) {
-        lastWarnUi = sim.pursuer.warningLevel;
-        setSnapshot((prev) => ({
-          ...prev,
-          pursuerWarning: sim.pursuer.warningLevel,
-        }));
-      }
-
       threeRenderer.syncAndRender(sim, frameDt);
 
       if (threeRenderer.isSoftwareGl) {
@@ -253,6 +259,10 @@ export default function App() {
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      if (gameOverTimerRef.current !== null) {
+        window.clearTimeout(gameOverTimerRef.current);
+        gameOverTimerRef.current = null;
+      }
       window.removeEventListener('resize', handleResize);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', handleBlur);
@@ -282,6 +292,10 @@ export default function App() {
 
   const handlePlay = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
+    if (gameOverTimerRef.current !== null) {
+      window.clearTimeout(gameOverTimerRef.current);
+      gameOverTimerRef.current = null;
+    }
     audioRef.current?.unlock();
     audioRef.current?.playClick();
     simRef.current?.startRun();
@@ -302,6 +316,10 @@ export default function App() {
   };
 
   const handleMainMenu = () => {
+    if (gameOverTimerRef.current !== null) {
+      window.clearTimeout(gameOverTimerRef.current);
+      gameOverTimerRef.current = null;
+    }
     audioRef.current?.playClick();
     simRef.current?.returnToMenu();
     syncSnapshotFromSim('menu', false);
@@ -378,7 +396,6 @@ export default function App() {
           highScore={prefs.highScore}
           coins={prefs.totalCoins}
           muted={prefs.muted}
-          pursuerWarning={snapshot.pursuerWarning}
           onToggleMute={handleToggleMute}
           onPause={handlePause}
         />

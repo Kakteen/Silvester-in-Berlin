@@ -26,6 +26,7 @@ export interface SimulationEvents {
   onCoin?: (amount: number) => void;
   onSplash?: (x: number, z: number) => void;
   onCrash?: (x: number, z: number) => void;
+  onFreeze?: (x: number, z: number) => void;
   onTrainWarning?: (row: number) => void;
   onTrainPass?: (row: number) => void;
   onPursuerAlert?: () => void;
@@ -35,8 +36,8 @@ export interface SimulationEvents {
 
 const LANES_BEHIND = 7;
 const LANES_AHEAD = 26;
-const PURSUER_WARN_TIME = 5.5;
-const PURSUER_STRIKE_TIME = 8.5;
+const PURSUER_WARN_TIME = 1.6;
+const PURSUER_STRIKE_TIME = 3.2;
 
 export class GameSimulation {
   private generator = new WorldGenerator();
@@ -87,8 +88,10 @@ export class GameSimulation {
     return {
       active: false,
       warningLevel: 0,
+      freezeProgress: 0,
+      capturedPlayer: false,
       x: 0,
-      y: 12,
+      y: 0,
       z: 14,
     };
   }
@@ -178,11 +181,12 @@ export class GameSimulation {
 
     this.player.facing = facing;
 
-    // Boundary checks (row 0 is the start line behind which trees stand)
+    // Boundary checks (row 0 is the start line behind which trees stand;
+    // allow stepping backward toward bottom edge so Frost Penguin can catch retreating players)
     if (nextCol < -PLAYABLE_HALF_WIDTH || nextCol > PLAYABLE_HALF_WIDTH) {
       return;
     }
-    if (nextRow < Math.floor(this.cameraRow) - 4 || nextRow < 0) {
+    if (nextRow < 0) {
       return;
     }
 
@@ -224,16 +228,35 @@ export class GameSimulation {
   }
 
   public step(dt: number): void {
-    // Always animate ambient lanes in menu/gameover so world looks alive
     if (this.phase === 'paused') return;
 
-    this.updateLanes(dt);
+    const isFrozenByPenguin =
+      this.phase === 'gameover' && this.gameOverReason === 'pursuer';
+
+    // Freeze traffic, logs, and trams in place when the Frost Penguin freezes the world
+    if (!isFrozenByPenguin) {
+      this.updateLanes(dt);
+    }
 
     if (this.phase !== 'playing') {
-      if (this.phase === 'gameover' && this.pursuer.active) {
-        // Let hawk glide away smoothly after strike
-        this.pursuer.z -= dt * 10;
-        this.pursuer.y += dt * 4;
+      if (isFrozenByPenguin && this.pursuer.active) {
+        // Penguin freezes the world into snow & ice rapidly, grabs the player, and drags them backwards
+        this.pursuer.freezeProgress = Math.min(
+          1,
+          this.pursuer.freezeProgress + dt * 6.5,
+        );
+        if (!this.pursuer.capturedPlayer) {
+          this.pursuer.z += dt * 18.5;
+          if (this.pursuer.z >= this.player.z - 0.35) {
+            this.pursuer.capturedPlayer = true;
+            this.pursuer.z = this.player.z - 0.35;
+          }
+        } else {
+          this.pursuer.z += dt * 9.5;
+          this.player.x = this.pursuer.x;
+          this.player.z = this.pursuer.z + 0.52;
+          this.player.y = 0.26;
+        }
       }
       return;
     }
@@ -359,13 +382,15 @@ export class GameSimulation {
     }
 
     const t = this.player.hopProgress;
+    // Smoothstep horizontal easing for fluid, non-robotic movement
+    const ease = t * t * (3 - 2 * t);
     this.player.x =
-      this.player.hopStartX + (this.player.hopTargetX - this.player.hopStartX) * t;
+      this.player.hopStartX + (this.player.hopTargetX - this.player.hopStartX) * ease;
     this.player.z =
-      this.player.hopStartZ + (this.player.hopTargetZ - this.player.hopStartZ) * t;
+      this.player.hopStartZ + (this.player.hopTargetZ - this.player.hopStartZ) * ease;
     this.player.y = this.reducedMotion
       ? 0.08 * Math.sin(t * Math.PI)
-      : Math.sin(t * Math.PI) * 0.56;
+      : Math.sin(t * Math.PI) * 0.52;
   }
 
   private updateRiverRiding(dt: number): void {
@@ -399,15 +424,28 @@ export class GameSimulation {
   }
 
   private updateCameraAndPursuer(dt: number): void {
-    // Camera follows the player's furthest progress smoothly without ever creeping ahead
-    // of the player and killing them invisibly (the Canyon Hawk handles idle pressure).
-    const desiredCamRow = Math.max(0, this.score - 1.2, this.player.row - 0.5);
-    const maxCamRow = Math.max(0, this.player.row + 2.5);
+    // Track continuous forward progress (-player.z) so cameraRow never jumps in integer steps
+    const playerForward = -this.player.z;
+    const desiredCamRow = Math.max(0, this.score - 1.2, playerForward - 0.5);
+    const maxCamRow = Math.max(0, playerForward + 2.5);
     const nextCam =
-      this.cameraRow + (desiredCamRow - this.cameraRow) * Math.min(1, dt * 6);
-    this.cameraRow = Math.min(maxCamRow, Math.max(this.cameraRow, nextCam));
+      this.cameraRow + (desiredCamRow - this.cameraRow) * Math.min(1, dt * 4.5);
+    this.cameraRow = Math.max(this.cameraRow, Math.min(maxCamRow, nextCam));
 
-    // Idle pursuer timer
+    // Idle & back-edge pursuer logic: Penguin warns quickly then strikes
+    if (this.player.row < this.cameraRow - 2.3) {
+      this.triggerPenguinStrike();
+      return;
+    }
+
+    if (this.player.row < this.cameraRow - 1.2) {
+      this.pursuer.warningLevel = Math.max(this.pursuer.warningLevel, 0.8);
+      if (!this.alertedPursuer) {
+        this.alertedPursuer = true;
+        this.events.onPursuerAlert?.();
+      }
+    }
+
     this.idleTimer += dt;
     if (this.idleTimer >= PURSUER_WARN_TIME) {
       const progress = Math.min(
@@ -415,25 +453,37 @@ export class GameSimulation {
         (this.idleTimer - PURSUER_WARN_TIME) /
           (PURSUER_STRIKE_TIME - PURSUER_WARN_TIME),
       );
-      this.pursuer.warningLevel = progress;
+      this.pursuer.warningLevel = Math.max(this.pursuer.warningLevel, progress);
       if (!this.alertedPursuer) {
         this.alertedPursuer = true;
         this.events.onPursuerAlert?.();
       }
       if (this.idleTimer >= PURSUER_STRIKE_TIME) {
-        this.pursuer.active = true;
-        this.pursuer.x = this.player.x;
-        this.pursuer.z = this.player.z;
-        this.pursuer.y = 1.2;
-        this.triggerGameOver('pursuer');
+        this.triggerPenguinStrike();
       }
-    } else {
+    } else if (this.player.row >= this.cameraRow - 1.2) {
       this.pursuer.warningLevel = 0;
     }
   }
 
+  private triggerPenguinStrike(): void {
+    this.pursuer.active = true;
+    this.pursuer.warningLevel = 1;
+    this.pursuer.freezeProgress = 0.32;
+    this.pursuer.capturedPlayer = false;
+    this.pursuer.x = this.player.x;
+    this.pursuer.y = 0;
+    this.pursuer.z = this.player.z - 4.6;
+    this.triggerGameOver('pursuer');
+  }
+
   private checkHazards(): void {
     if (this.phase !== 'playing') return;
+
+    if (this.player.row < this.cameraRow - 2.3) {
+      this.triggerPenguinStrike();
+      return;
+    }
 
     if (isOutOfBounds(this.player.x, this.player.row, this.cameraRow)) {
       this.triggerGameOver('offscreen');
@@ -463,6 +513,8 @@ export class GameSimulation {
 
     if (reason === 'drowned') {
       this.events.onSplash?.(this.player.x, this.player.z);
+    } else if (reason === 'pursuer') {
+      this.events.onFreeze?.(this.player.x, this.player.z);
     } else {
       this.events.onCrash?.(this.player.x, this.player.z);
     }

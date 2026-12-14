@@ -1,8 +1,8 @@
 import React from 'react';
 import {
   Accessibility,
+  Candy,
   Check,
-  Coins,
   Globe,
   Lock,
   Play,
@@ -80,7 +80,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-2 text-slate-200">
-            <Coins className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <Candy className="h-4 w-4 text-rose-400" aria-hidden="true" />
             <span className="text-slate-400">{t.coins}:</span>
             <span className="font-mono-num text-base font-bold text-amber-300">
               {totalCoins}

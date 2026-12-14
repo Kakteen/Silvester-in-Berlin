@@ -37,7 +37,6 @@ export interface Translations {
   iosStep2: string;
   close: string;
   offlineNotice: string;
-  dangerHawk: string;
   webglErrorTitle: string;
   webglErrorBody: string;
   reasons: Record<GameOverReason, string>;
@@ -57,7 +56,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     pausedHint: 'Drücke Leertaste, P oder Tippe auf Weiterspielen',
     score: 'Punkte',
     best: 'Rekord',
-    coins: 'Münzen',
+    coins: 'Schnapspralinen',
     newBest: 'Neuer Rekord!',
     gameOver: 'Lauf beendet',
     share: 'Ergebnis teilen',
@@ -75,7 +74,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     unlocked: 'Bereit',
     selected: 'Ausgewählt',
     unlockFor: (cost: number) => `Freischalten (${cost})`,
-    notEnoughCoins: 'Zu wenig Münzen',
+    notEnoughCoins: 'Zu wenig Schnapspralinen',
     installApp: 'App installieren',
     installIOS: 'Auf iOS installieren',
     iosTitle: 'Auf Home-Bildschirm hinzufügen',
@@ -83,7 +82,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     iosStep2: '2. Wähle „Zum Home-Bildschirm“.',
     close: 'Schließen',
     offlineNotice: 'Offline-Modus aktiv — lokal spielbar',
-    dangerHawk: 'Achtung: Falke im Anflug! Schnell weiter!',
     webglErrorTitle: '3D-Grafik konnte nicht initialisiert werden',
     webglErrorBody:
       'Bitte aktiviere Hardware-Beschleunigung / WebGL in deinem Browser.',
@@ -91,7 +89,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       collision: 'Kollision auf Straße oder Straßenbahn-Gleis',
       drowned: 'Ins tiefe Wasser geplumpst',
       offscreen: 'Aus dem Sichtfeld getrieben',
-      pursuer: 'Zu lange gezögert — der Kiez-Falke hat dich erwischt',
+      pursuer: 'Vom Pinguin vereist und mitgerissen!',
     },
     skins: {
       kip: { name: 'Boxendes Känguru', tagline: 'Boxhandschuhe & roter Schal' },
@@ -113,7 +111,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     pausedHint: 'Press Space, P, or click Resume',
     score: 'Score',
     best: 'Best',
-    coins: 'Coins',
+    coins: 'Schnapspralinen',
     newBest: 'New High Score!',
     gameOver: 'Run Ended',
     share: 'Share Score',
@@ -131,7 +129,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     unlocked: 'Ready',
     selected: 'Selected',
     unlockFor: (cost: number) => `Unlock (${cost})`,
-    notEnoughCoins: 'Need more coins',
+    notEnoughCoins: 'Need more Schnapspralinen',
     installApp: 'Install App',
     installIOS: 'Install on iOS',
     iosTitle: 'Add to Home Screen',
@@ -139,14 +137,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     iosStep2: '2. Scroll down and tap "Add to Home Screen".',
     close: 'Close',
     offlineNotice: 'Offline mode — playing from local cache',
-    dangerHawk: 'Warning: Kiez Hawk closing in! Keep moving!',
     webglErrorTitle: 'Unable to start 3D graphics',
     webglErrorBody: 'Please make sure WebGL is enabled in your browser settings.',
     reasons: {
       collision: 'Hit by oncoming traffic or tram',
       drowned: 'Splashed into the canal current',
       offscreen: 'Carried beyond the map edge',
-      pursuer: 'Waited too long — caught by the Kiez Hawk',
+      pursuer: 'Frozen and swept away by the Penguin!',
     },
     skins: {
       kip: { name: 'Boxing Kangaroo', tagline: 'Boxing gloves & red scarf' },

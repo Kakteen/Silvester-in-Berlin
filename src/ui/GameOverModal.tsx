@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Coins, Home, RotateCcw, Share2, Trophy } from 'lucide-react';
+import { Candy, Check, Home, RotateCcw, Share2, Trophy } from 'lucide-react';
 import type { Translations } from '../i18n/translations';
 import type { GameOverReason } from '../types/game';
 
@@ -94,7 +94,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <div>
             <div className="text-xs text-slate-400">{t.coins}</div>
             <div className="font-mono-num mt-0.5 flex items-center justify-center gap-1 text-2xl font-bold text-amber-200">
-              <Coins className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <Candy className="h-4 w-4 text-rose-400" aria-hidden="true" />
               <span>+{runCoins}</span>
             </div>
             <div className="font-mono-num text-[11px] text-slate-400">{totalCoins}</div>

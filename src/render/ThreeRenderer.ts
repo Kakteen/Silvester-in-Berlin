@@ -19,9 +19,9 @@ import {
   buildAltpapierModel,
   buildCharacterModel,
   buildCoinModel,
-  buildHawkModel,
   buildLilyPadModel,
   buildLogModel,
+  buildPenguinModel,
   buildRockModel,
   buildSignalBeacon,
   buildSpaetiModel,
@@ -55,6 +55,10 @@ interface LaneVisual {
 
 const _camTarget = new THREE.Vector3();
 const _camDesired = new THREE.Vector3();
+const _warmSky = new THREE.Color(0xf6e3c2);
+const _iceSky = new THREE.Color(0xc5e4fb);
+const _warmLight = new THREE.Color(0xfff5e0);
+const _iceLight = new THREE.Color(0xcffafe);
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -84,11 +88,15 @@ export class ThreeRenderer {
 
   private playerGroup: THREE.Group;
   private playerShadow: THREE.Mesh;
+  private currentFacing = 0;
   private currentSkinId: SkinId | null = null;
   private skinDispose: (() => void) | null = null;
 
-  private hawkVisual: ReturnType<typeof buildHawkModel>;
-  private hawkShadow: THREE.Mesh;
+  private penguinVisual: ReturnType<typeof buildPenguinModel>;
+  private penguinShadow: THREE.Mesh;
+  private iceOverlayGeo: THREE.PlaneGeometry;
+  private iceOverlayMat: THREE.MeshStandardMaterial;
+  private iceOverlay: THREE.Mesh;
 
   private keyLight: THREE.DirectionalLight;
   private laneVisuals = new Map<number, LaneVisual>();
@@ -96,6 +104,11 @@ export class ThreeRenderer {
   private particleMats: THREE.MeshStandardMaterial[] = [];
 
   private elapsed = 0;
+  private worldElapsed = 0;
+  private freezeBurstTimer = 0;
+  private camFocusX = 0;
+  private camFocusZ = -1.5;
+  private camInitialized = false;
   private contextLost = false;
   private onContextError?: () => void;
 
@@ -261,15 +274,32 @@ export class ThreeRenderer {
     this.playerShadow.scale.set(0.75, 0.75, 1);
     this.scene.add(this.playerShadow);
 
-    // Hawk pursuer + warning shadow
-    this.hawkVisual = buildHawkModel(this.geo);
-    this.hawkVisual.group.visible = false;
-    this.scene.add(this.hawkVisual.group);
+    // Frost Penguin pursuer + warning shadow + world freeze ice sheet
+    this.penguinVisual = buildPenguinModel(this.geo);
+    this.penguinVisual.group.visible = false;
+    this.scene.add(this.penguinVisual.group);
 
-    this.hawkShadow = new THREE.Mesh(this.geo.plane, this.palette.shadowMat);
-    this.hawkShadow.rotation.x = -Math.PI / 2;
-    this.hawkShadow.visible = false;
-    this.scene.add(this.hawkShadow);
+    this.penguinShadow = new THREE.Mesh(this.geo.plane, this.palette.shadowMat);
+    this.penguinShadow.rotation.x = -Math.PI / 2;
+    this.penguinShadow.visible = false;
+    this.scene.add(this.penguinShadow);
+
+    this.iceOverlayGeo = new THREE.PlaneGeometry(46, 36);
+    this.iceOverlayMat = new THREE.MeshStandardMaterial({
+      color: 0xbfe7ff,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.25,
+      roughness: 0.14,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.iceOverlay = new THREE.Mesh(this.iceOverlayGeo, this.iceOverlayMat);
+    this.iceOverlay.rotation.x = -Math.PI / 2;
+    this.iceOverlay.position.y = 0.048;
+    this.iceOverlay.visible = false;
+    this.scene.add(this.iceOverlay);
 
     // Pre-allocate particle pool
     this.initParticlePool();
@@ -320,9 +350,13 @@ export class ThreeRenderer {
     }
   }
 
-  public spawnBurst(x: number, z: number, kind: 'splash' | 'coin' | 'crash'): void {
-    const startIdx = kind === 'splash' ? 0 : 18;
-    const count = kind === 'coin' ? 8 : 14;
+  public spawnBurst(
+    x: number,
+    z: number,
+    kind: 'splash' | 'coin' | 'crash' | 'ice',
+  ): void {
+    const startIdx = kind === 'splash' || kind === 'ice' ? 0 : 18;
+    const count = kind === 'coin' ? 8 : kind === 'ice' ? 18 : 14;
     let spawned = 0;
 
     for (let i = startIdx; i < this.particles.length && spawned < count; i++) {
@@ -330,14 +364,15 @@ export class ThreeRenderer {
       if (!p.active) {
         p.active = true;
         p.life = 0;
-        p.maxLife = 0.38 + Math.random() * 0.28;
+        p.maxLife =
+          kind === 'ice' ? 0.55 + Math.random() * 0.3 : 0.38 + Math.random() * 0.28;
         const angle = Math.random() * Math.PI * 2;
-        const speed = 1.6 + Math.random() * 2.8;
+        const speed = (kind === 'ice' ? 2.4 : 1.6) + Math.random() * 2.8;
         p.vx = Math.cos(angle) * speed;
         p.vz = Math.sin(angle) * speed;
         p.vy = 2.6 + Math.random() * 3.2;
         p.mesh.position.set(x, 0.25, z);
-        p.mesh.scale.setScalar(kind === 'coin' ? 0.11 : 0.16);
+        p.mesh.scale.setScalar(kind === 'coin' ? 0.11 : kind === 'ice' ? 0.2 : 0.16);
         p.mesh.visible = true;
         spawned += 1;
       }
@@ -372,16 +407,20 @@ export class ThreeRenderer {
   public syncAndRender(sim: GameSimulation, dt: number): void {
     if (this.contextLost) return;
     this.elapsed += dt;
-
-    // Scroll water texture gently
-    if (!sim.reducedMotion) {
-      this.palette.waterTexture.offset.x = (this.elapsed * 0.09) % 1;
+    const isFrozen = sim.phase === 'gameover' && sim.gameOverReason === 'pursuer';
+    if (!isFrozen) {
+      this.worldElapsed += dt;
     }
 
-    this.syncLanes(sim, dt);
-    this.syncPlayer(sim);
+    // Scroll water texture gently unless world is frozen
+    if (!sim.reducedMotion && !isFrozen) {
+      this.palette.waterTexture.offset.x = (this.worldElapsed * 0.09) % 1;
+    }
+
+    this.syncLanes(sim, isFrozen ? 0 : dt);
+    this.syncPlayer(sim, dt);
     this.syncMoveIndicators(sim);
-    this.syncHawk(sim);
+    this.syncPenguinAndFreeze(sim, dt);
     this.updateParticles(dt);
     this.updateCameraAndLight(sim, dt);
 
@@ -598,7 +637,7 @@ export class ThreeRenderer {
       if (mesh) {
         mesh.position.x = item.x;
         if (item.kind === 'lilypad') {
-          mesh.position.y = -0.03 + Math.sin(this.elapsed * 2.4 + item.id) * 0.02;
+          mesh.position.y = -0.03 + Math.sin(this.worldElapsed * 2.4 + item.id) * 0.02;
         }
       }
     }
@@ -608,8 +647,8 @@ export class ThreeRenderer {
       if (mesh) {
         mesh.visible = !coin.collected;
         if (!coin.collected) {
-          mesh.rotation.y = this.elapsed * 2.6 + coin.id;
-          mesh.position.y = Math.sin(this.elapsed * 3.2 + coin.id) * 0.06;
+          mesh.rotation.y = this.worldElapsed * 2.6 + coin.id;
+          mesh.position.y = Math.sin(this.worldElapsed * 3.2 + coin.id) * 0.06;
         }
       }
     }
@@ -619,24 +658,45 @@ export class ThreeRenderer {
       if (lane.train.active) {
         visual.trainGroup.position.x = lane.train.x;
       }
-      const blink = lane.train.warning && Math.floor(this.elapsed * 10) % 2 === 0;
+      const blink = lane.train.warning && Math.floor(this.worldElapsed * 10) % 2 === 0;
       for (const mat of visual.signalLightMats) {
         mat.emissiveIntensity = blink ? 2.2 : lane.train.active ? 1.4 : 0.1;
       }
     }
   }
 
-  private syncPlayer(sim: GameSimulation): void {
+  private syncPlayer(sim: GameSimulation, dt: number): void {
     const p = sim.player;
     this.playerGroup.position.set(p.x, p.y, p.z);
-    this.playerGroup.rotation.y = p.facing;
 
-    // Squash & stretch during hop unless reducedMotion is enabled
-    if (!sim.reducedMotion && p.isHopping) {
+    // Smooth shortest-angle rotation damping when turning
+    if (sim.reducedMotion) {
+      this.currentFacing = p.facing;
+    } else {
+      let diff = p.facing - this.currentFacing;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.currentFacing += diff * Math.min(1, dt * 22);
+    }
+    this.playerGroup.rotation.y = this.currentFacing;
+    this.playerGroup.rotation.x = 0;
+    this.playerGroup.rotation.z = 0;
+
+    // Smooth hop tilt + squash & stretch
+    if (
+      sim.phase === 'gameover' &&
+      sim.gameOverReason === 'pursuer' &&
+      sim.pursuer.capturedPlayer
+    ) {
+      this.playerGroup.rotation.x = 0.35;
+      this.playerGroup.rotation.z = Math.sin(this.elapsed * 20) * 0.28;
+      this.playerGroup.scale.set(0.95, 0.95, 0.95);
+    } else if (!sim.reducedMotion && p.isHopping) {
       const arc = Math.sin(p.hopProgress * Math.PI);
-      const sy = 1 + arc * 0.18;
-      const sxz = 1 - arc * 0.1;
+      const sy = 1 + arc * 0.14;
+      const sxz = 1 - arc * 0.06;
       this.playerGroup.scale.set(sxz, sy, sxz);
+      this.playerGroup.rotation.x = -arc * 0.14;
     } else if (sim.phase === 'gameover' && sim.gameOverReason === 'collision') {
       this.playerGroup.scale.set(1.3, 0.35, 1.3);
     } else if (sim.phase === 'gameover' && sim.gameOverReason === 'drowned') {
@@ -723,28 +783,90 @@ export class ThreeRenderer {
     });
   }
 
-  private syncHawk(sim: GameSimulation): void {
+  private syncPenguinAndFreeze(sim: GameSimulation, dt: number): void {
     const pursuer = sim.pursuer;
-    if (pursuer.active) {
-      this.hawkVisual.group.visible = true;
-      this.hawkVisual.group.position.set(pursuer.x, pursuer.y, pursuer.z);
-      const flap = Math.sin(this.elapsed * 18) * 0.5;
-      this.hawkVisual.leftWing.rotation.z = flap;
-      this.hawkVisual.rightWing.rotation.z = -flap;
-      this.hawkShadow.visible = false;
-    } else if (pursuer.warningLevel > 0.05 && sim.phase === 'playing') {
-      this.hawkVisual.group.visible = false;
-      this.hawkShadow.visible = true;
-      this.hawkShadow.position.set(
-        sim.player.x,
-        0.04,
-        sim.player.z + (1 - pursuer.warningLevel) * 3.5,
-      );
-      const s = 0.8 + pursuer.warningLevel * 1.4;
-      this.hawkShadow.scale.set(s, s, 1);
+
+    // Smoothly freeze world materials, sky, fog, lighting, and spreading snow/ice sheet
+    const freezeAmount = pursuer.active
+      ? pursuer.freezeProgress
+      : sim.phase === 'playing'
+        ? pursuer.warningLevel * 0.55
+        : 0;
+
+    this.palette.applyFreeze(freezeAmount);
+
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.lerpColors(_warmSky, _iceSky, freezeAmount);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.lerpColors(_warmSky, _iceSky, freezeAmount);
+    }
+    this.keyLight.color.lerpColors(_warmLight, _iceLight, freezeAmount);
+
+    if (freezeAmount > 0.04) {
+      this.iceOverlay.visible = true;
+      this.iceOverlay.position.set(this.camFocusX, 0.048, this.camFocusZ - 1);
+      const radiusScale = pursuer.active ? 0.5 + pursuer.freezeProgress * 1.3 : 1;
+      this.iceOverlay.scale.setScalar(radiusScale);
+      this.iceOverlayMat.opacity = Math.min(0.44, freezeAmount * 0.48);
     } else {
-      this.hawkVisual.group.visible = false;
-      this.hawkShadow.visible = false;
+      this.iceOverlay.visible = false;
+    }
+
+    if (pursuer.active && pursuer.freezeProgress < 0.98 && !sim.reducedMotion) {
+      this.freezeBurstTimer += dt;
+      if (this.freezeBurstTimer >= 0.055) {
+        this.freezeBurstTimer = 0;
+        this.spawnBurst(
+          pursuer.x + (Math.random() - 0.5) * 2.0,
+          pursuer.z + (Math.random() - 0.5) * 2.0,
+          'ice',
+        );
+      }
+    } else {
+      this.freezeBurstTimer = 0;
+    }
+
+    if (pursuer.active) {
+      this.penguinVisual.group.visible = true;
+      this.penguinVisual.group.position.set(pursuer.x, pursuer.y, pursuer.z);
+      // Face +Z toward the player & bottom edge while charging in and dragging player backwards
+      this.penguinVisual.group.rotation.y = Math.PI;
+      if (!pursuer.capturedPlayer) {
+        this.penguinVisual.group.rotation.x = -0.24;
+        this.penguinVisual.group.rotation.z = Math.sin(this.elapsed * 18) * 0.08;
+        const flap = Math.sin(this.elapsed * 24) * 0.55;
+        this.penguinVisual.leftWing.rotation.set(0, 0, flap);
+        this.penguinVisual.rightWing.rotation.set(0, 0, -flap);
+      } else {
+        // Grabbing pose: flippers wrapped forward around the player while hauling backwards
+        this.penguinVisual.group.rotation.x = 0.16;
+        this.penguinVisual.group.rotation.z = Math.sin(this.elapsed * 16) * 0.1;
+        this.penguinVisual.leftWing.rotation.set(-0.75, 0, -0.35);
+        this.penguinVisual.rightWing.rotation.set(-0.75, 0, 0.35);
+      }
+      this.penguinShadow.visible = true;
+      this.penguinShadow.position.set(pursuer.x, 0.038, pursuer.z);
+      this.penguinShadow.scale.set(1.05, 1.05, 1);
+    } else if (pursuer.warningLevel > 0.05 && sim.phase === 'playing') {
+      const approachZ = sim.player.z - 2.6 - (1 - pursuer.warningLevel) * 3.5;
+      this.penguinVisual.group.visible = true;
+      this.penguinVisual.group.position.set(sim.player.x, 0, approachZ);
+      this.penguinVisual.group.rotation.y = Math.PI;
+      this.penguinVisual.group.rotation.x = 0;
+      const waddle = Math.sin(this.elapsed * 14) * 0.14;
+      this.penguinVisual.group.rotation.z = waddle;
+      this.penguinVisual.leftWing.rotation.set(0, 0, waddle * 2);
+      this.penguinVisual.rightWing.rotation.set(0, 0, -waddle * 2);
+      this.penguinShadow.visible = true;
+      this.penguinShadow.position.set(sim.player.x, 0.038, approachZ);
+      this.penguinShadow.scale.set(0.9, 0.9, 1);
+    } else {
+      this.penguinVisual.group.visible = false;
+      this.penguinVisual.group.rotation.set(0, 0, 0);
+      this.penguinVisual.leftWing.rotation.set(0, 0, 0);
+      this.penguinVisual.rightWing.rotation.set(0, 0, 0);
+      this.penguinShadow.visible = false;
     }
   }
 
@@ -767,40 +889,34 @@ export class ThreeRenderer {
   }
 
   private updateCameraAndLight(sim: GameSimulation, dt: number): void {
-    const targetZ = -sim.cameraRow - 1.5;
-    const targetX = THREE.MathUtils.clamp(sim.player.x * 0.45, -2.5, 2.5);
+    const isFrozen = sim.phase === 'gameover' && sim.gameOverReason === 'pursuer';
+    const desiredZ = isFrozen ? this.camFocusZ : -sim.cameraRow - 1.5;
+    const desiredX = isFrozen
+      ? this.camFocusX
+      : THREE.MathUtils.clamp(sim.player.x * 0.22, -1.4, 1.4);
 
-    _camDesired.set(targetX + 4.4, 9.2, targetZ + 7.4);
-    _camTarget.set(targetX, 0, targetZ - 1.4);
-
-    if (sim.reducedMotion) {
-      this.camera.position.lerp(_camDesired, 0.25);
+    if (!this.camInitialized || Math.abs(desiredZ - this.camFocusZ) > 8) {
+      this.camFocusX = desiredX;
+      this.camFocusZ = desiredZ;
+      this.camInitialized = true;
     } else {
-      const dampLambda = 6.5;
-      this.camera.position.x = THREE.MathUtils.damp(
-        this.camera.position.x,
-        _camDesired.x,
-        dampLambda,
-        dt,
-      );
-      this.camera.position.y = THREE.MathUtils.damp(
-        this.camera.position.y,
-        _camDesired.y,
-        dampLambda,
-        dt,
-      );
-      this.camera.position.z = THREE.MathUtils.damp(
-        this.camera.position.z,
-        _camDesired.z,
-        dampLambda,
-        dt,
-      );
+      const lambdaX = sim.reducedMotion ? 10 : 3.2;
+      const lambdaZ = sim.reducedMotion ? 12 : 4.5;
+      this.camFocusX = THREE.MathUtils.damp(this.camFocusX, desiredX, lambdaX, dt);
+      this.camFocusZ = THREE.MathUtils.damp(this.camFocusZ, desiredZ, lambdaZ, dt);
     }
+
+    // Derive both camera position and lookAt target from the same smoothly damped focus
+    // so horizontal hops glide smoothly without rotational yaw wobble.
+    _camDesired.set(this.camFocusX + 4.4, 9.2, this.camFocusZ + 7.4);
+    _camTarget.set(this.camFocusX, 0, this.camFocusZ - 1.4);
+
+    this.camera.position.copy(_camDesired);
     this.camera.lookAt(_camTarget);
 
-    // Move directional shadow frustum along with player
-    this.keyLight.position.set(targetX + 9, 16, targetZ + 8);
-    this.keyLight.target.position.set(targetX, 0, targetZ - 1);
+    // Move directional shadow frustum along with damped focus
+    this.keyLight.position.set(this.camFocusX + 9, 16, this.camFocusZ + 8);
+    this.keyLight.target.position.set(this.camFocusX, 0, this.camFocusZ - 1);
     this.keyLight.target.updateMatrixWorld();
   }
 
@@ -815,7 +931,9 @@ export class ThreeRenderer {
     );
 
     this.skinDispose?.();
-    this.hawkVisual.dispose();
+    this.penguinVisual.dispose();
+    this.iceOverlayGeo.dispose();
+    this.iceOverlayMat.dispose();
     this.particleMats.forEach((m) => m.dispose());
 
     for (const visual of this.laneVisuals.values()) {
