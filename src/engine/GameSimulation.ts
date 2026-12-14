@@ -1,0 +1,489 @@
+import {
+  HOP_DURATION,
+  PLAYABLE_HALF_WIDTH,
+  WORLD_HALF_WIDTH,
+  WRAP_LIMIT,
+  WRAP_SPAN,
+  type Direction,
+  type GameOverReason,
+  type GamePhase,
+  type LaneData,
+  type PlayerState,
+  type PursuerState,
+} from '../types/game';
+import {
+  checkTrainCollision,
+  checkVehicleCollision,
+  collectCoinsOnTile,
+  findRiverSupport,
+  isObstacleAt,
+  isOutOfBounds,
+} from './CollisionSystem';
+import { WorldGenerator } from './WorldGenerator';
+
+export interface SimulationEvents {
+  onHop?: (dir: Direction) => void;
+  onCoin?: (amount: number) => void;
+  onSplash?: (x: number, z: number) => void;
+  onCrash?: (x: number, z: number) => void;
+  onTrainWarning?: (row: number) => void;
+  onTrainPass?: (row: number) => void;
+  onPursuerAlert?: () => void;
+  onGameOver?: (reason: GameOverReason, score: number, runCoins: number) => void;
+  onScoreChange?: (score: number, runCoins: number) => void;
+}
+
+const LANES_BEHIND = 7;
+const LANES_AHEAD = 26;
+const PURSUER_WARN_TIME = 5.5;
+const PURSUER_STRIKE_TIME = 8.5;
+
+export class GameSimulation {
+  private generator = new WorldGenerator();
+  public lanes = new Map<number, LaneData>();
+  public phase: GamePhase = 'menu';
+  public player: PlayerState;
+  public pursuer: PursuerState;
+  public score = 0;
+  public runCoins = 0;
+  public cameraRow = 0;
+  public gameOverReason: GameOverReason | null = null;
+  public reducedMotion = false;
+
+  private highestGeneratedRow = -LANES_BEHIND - 1;
+  private queuedDir: Direction | null = null;
+  private idleTimer = 0;
+  private alertedPursuer = false;
+  private events: SimulationEvents;
+
+  constructor(events: SimulationEvents = {}) {
+    this.events = events;
+    this.player = this.createInitialPlayer();
+    this.pursuer = this.createInitialPursuer();
+    this.resetWorld();
+  }
+
+  private createInitialPlayer(): PlayerState {
+    return {
+      col: 0,
+      row: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      facing: 0,
+      isHopping: false,
+      hopProgress: 0,
+      hopStartX: 0,
+      hopStartZ: 0,
+      hopTargetX: 0,
+      hopTargetZ: 0,
+      targetRow: 0,
+      targetCol: 0,
+      ridingLogId: null,
+    };
+  }
+
+  private createInitialPursuer(): PursuerState {
+    return {
+      active: false,
+      warningLevel: 0,
+      x: 0,
+      y: 12,
+      z: 14,
+    };
+  }
+
+  public resetWorld(seed: number = Date.now()): void {
+    this.generator.reset(seed);
+    this.lanes.clear();
+    this.highestGeneratedRow = -LANES_BEHIND - 1;
+    this.player = this.createInitialPlayer();
+    this.pursuer = this.createInitialPursuer();
+    this.score = 0;
+    this.runCoins = 0;
+    this.cameraRow = 0;
+    this.gameOverReason = null;
+    this.queuedDir = null;
+    this.idleTimer = 0;
+    this.alertedPursuer = false;
+
+    this.ensureLanesAround(0);
+  }
+
+  public startRun(): void {
+    this.resetWorld();
+    this.phase = 'playing';
+    this.events.onScoreChange?.(0, 0);
+  }
+
+  public pause(): void {
+    if (this.phase === 'playing') {
+      this.phase = 'paused';
+    }
+  }
+
+  public resume(): void {
+    if (this.phase === 'paused') {
+      this.phase = 'playing';
+    }
+  }
+
+  public returnToMenu(): void {
+    this.resetWorld();
+    this.phase = 'menu';
+  }
+
+  public queueHop(dir: Direction): void {
+    if (this.phase !== 'playing') return;
+    if (!this.player.isHopping) {
+      this.tryStartHop(dir);
+    } else {
+      this.queuedDir = dir;
+    }
+  }
+
+  private tryStartHop(dir: Direction): void {
+    let nextRow = this.player.row;
+    const baseCol =
+      this.player.ridingLogId !== null
+        ? Math.max(
+            -PLAYABLE_HALF_WIDTH,
+            Math.min(PLAYABLE_HALF_WIDTH, Math.round(this.player.x)),
+          )
+        : this.player.col;
+    let nextCol = baseCol;
+    let facing = this.player.facing;
+
+    if (dir === 'up') {
+      nextRow += 1;
+      facing = 0;
+    } else if (dir === 'down') {
+      nextRow -= 1;
+      facing = Math.PI;
+    } else if (dir === 'left') {
+      nextCol =
+        this.player.ridingLogId !== null &&
+        Math.round(this.player.x) > PLAYABLE_HALF_WIDTH
+          ? PLAYABLE_HALF_WIDTH
+          : baseCol - 1;
+      facing = Math.PI * 0.5;
+    } else if (dir === 'right') {
+      nextCol =
+        this.player.ridingLogId !== null &&
+        Math.round(this.player.x) < -PLAYABLE_HALF_WIDTH
+          ? -PLAYABLE_HALF_WIDTH
+          : baseCol + 1;
+      facing = -Math.PI * 0.5;
+    }
+
+    this.player.facing = facing;
+
+    // Boundary checks (row 0 is the start line behind which trees stand)
+    if (nextCol < -PLAYABLE_HALF_WIDTH || nextCol > PLAYABLE_HALF_WIDTH) {
+      return;
+    }
+    if (nextRow < Math.floor(this.cameraRow) - 4 || nextRow < 0) {
+      return;
+    }
+
+    const targetLane = this.lanes.get(nextRow);
+    if (isObstacleAt(targetLane, nextCol)) {
+      // If hopping forward/backward from a drifting log and rounded col hits a tree,
+      // check adjacent open tile within 0.58 units of current x so visible openings work.
+      if ((dir === 'up' || dir === 'down') && this.player.ridingLogId !== null) {
+        const altFloor = Math.floor(this.player.x);
+        const altCeil = Math.ceil(this.player.x);
+        const candidates = [altFloor, altCeil].filter(
+          (c) =>
+            c >= -PLAYABLE_HALF_WIDTH &&
+            c <= PLAYABLE_HALF_WIDTH &&
+            Math.abs(c - this.player.x) <= 0.62 &&
+            !isObstacleAt(targetLane, c),
+        );
+        if (candidates.length > 0) {
+          nextCol = candidates[0];
+        } else {
+          return;
+        }
+      } else {
+        return;
+      }
+    }
+
+    this.player.isHopping = true;
+    this.player.hopProgress = 0;
+    this.player.hopStartX = this.player.x;
+    this.player.hopStartZ = this.player.z;
+    this.player.targetRow = nextRow;
+    this.player.targetCol = nextCol;
+    this.player.hopTargetX = nextCol;
+    this.player.hopTargetZ = -nextRow;
+    this.player.ridingLogId = null;
+
+    this.events.onHop?.(dir);
+  }
+
+  public step(dt: number): void {
+    // Always animate ambient lanes in menu/gameover so world looks alive
+    if (this.phase === 'paused') return;
+
+    this.updateLanes(dt);
+
+    if (this.phase !== 'playing') {
+      if (this.phase === 'gameover' && this.pursuer.active) {
+        // Let hawk glide away smoothly after strike
+        this.pursuer.z -= dt * 10;
+        this.pursuer.y += dt * 4;
+      }
+      return;
+    }
+
+    this.updatePlayerHop(dt);
+    this.updateRiverRiding(dt);
+    this.updateCameraAndPursuer(dt);
+    this.checkHazards();
+  }
+
+  private updateLanes(dt: number): void {
+    for (const lane of this.lanes.values()) {
+      if (lane.type === 'road') {
+        const delta = lane.direction * lane.speed * dt;
+        for (const v of lane.vehicles) {
+          v.x += delta;
+          if (lane.direction === 1 && v.x > WRAP_LIMIT) {
+            v.x -= WRAP_SPAN;
+          } else if (lane.direction === -1 && v.x < -WRAP_LIMIT) {
+            v.x += WRAP_SPAN;
+          }
+        }
+      } else if (lane.type === 'river' && !lane.hasLilyPads) {
+        const delta = lane.direction * lane.speed * dt;
+        for (const item of lane.riverItems) {
+          item.x += delta;
+          if (lane.direction === 1 && item.x > WRAP_LIMIT) {
+            item.x -= WRAP_SPAN;
+          } else if (lane.direction === -1 && item.x < -WRAP_LIMIT) {
+            item.x += WRAP_SPAN;
+          }
+        }
+      } else if (lane.type === 'rail' && lane.train) {
+        const train = lane.train;
+        if (!train.active) {
+          train.timer -= dt;
+          if (!train.warning && train.timer <= train.warningDuration) {
+            train.warning = true;
+            if (Math.abs(lane.row - this.player.row) <= 10) {
+              this.events.onTrainWarning?.(lane.row);
+            }
+          }
+          if (train.timer <= 0) {
+            train.active = true;
+            train.warning = false;
+            train.x =
+              train.direction === 1
+                ? -WORLD_HALF_WIDTH - train.length * 0.5 - 4
+                : WORLD_HALF_WIDTH + train.length * 0.5 + 4;
+            if (Math.abs(lane.row - this.player.row) <= 12) {
+              this.events.onTrainPass?.(lane.row);
+            }
+          }
+        } else {
+          train.x += train.direction * train.speed * dt;
+          const outRight =
+            train.direction === 1 &&
+            train.x > WORLD_HALF_WIDTH + train.length * 0.5 + 6;
+          const outLeft =
+            train.direction === -1 &&
+            train.x < -WORLD_HALF_WIDTH - train.length * 0.5 - 6;
+          if (outRight || outLeft) {
+            train.active = false;
+            train.timer = train.interval;
+          }
+        }
+      }
+    }
+  }
+
+  private updatePlayerHop(dt: number): void {
+    if (!this.player.isHopping) return;
+
+    this.player.hopProgress += dt / HOP_DURATION;
+    if (this.player.hopProgress >= 1) {
+      this.player.hopProgress = 1;
+      this.player.isHopping = false;
+      this.player.x = this.player.hopTargetX;
+      this.player.z = this.player.hopTargetZ;
+      this.player.y = 0;
+      this.player.row = this.player.targetRow;
+      this.player.col = this.player.targetCol;
+
+      // Score advancement
+      if (this.player.row > this.score) {
+        this.score = this.player.row;
+        this.idleTimer = 0;
+        this.alertedPursuer = false;
+        this.pursuer.warningLevel = 0;
+        this.ensureLanesAround(this.player.row);
+      }
+
+      // Coin pickup
+      const lane = this.lanes.get(this.player.row);
+      const picked = collectCoinsOnTile(this.player.col, lane);
+      if (picked > 0) {
+        this.runCoins += picked;
+        this.events.onCoin?.(picked);
+      }
+
+      if (picked > 0 || this.player.row === this.score) {
+        this.events.onScoreChange?.(this.score, this.runCoins);
+      }
+
+      // Check landing immediately on river
+      if (lane?.type === 'river') {
+        const support = findRiverSupport(this.player.x, lane);
+        if (!support.supported) {
+          this.triggerGameOver('drowned');
+          return;
+        }
+        if (support.item && support.item.kind === 'log') {
+          this.player.ridingLogId = support.item.id;
+        }
+      }
+
+      if (this.queuedDir) {
+        const next = this.queuedDir;
+        this.queuedDir = null;
+        this.tryStartHop(next);
+      }
+      return;
+    }
+
+    const t = this.player.hopProgress;
+    this.player.x =
+      this.player.hopStartX + (this.player.hopTargetX - this.player.hopStartX) * t;
+    this.player.z =
+      this.player.hopStartZ + (this.player.hopTargetZ - this.player.hopStartZ) * t;
+    this.player.y = this.reducedMotion
+      ? 0.08 * Math.sin(t * Math.PI)
+      : Math.sin(t * Math.PI) * 0.56;
+  }
+
+  private updateRiverRiding(dt: number): void {
+    if (this.player.isHopping) return;
+    const lane = this.lanes.get(this.player.row);
+    if (!lane || lane.type !== 'river') {
+      this.player.ridingLogId = null;
+      return;
+    }
+
+    if (!lane.hasLilyPads) {
+      // Drift with log
+      const support = findRiverSupport(this.player.x, lane);
+      if (!support.supported) {
+        this.triggerGameOver('drowned');
+        return;
+      }
+      if (support.item && support.item.kind === 'log') {
+        this.player.ridingLogId = support.item.id;
+        this.player.x += lane.direction * lane.speed * dt;
+        this.player.col = Math.round(this.player.x);
+        // Check coins while drifting across a log lane
+        const picked = collectCoinsOnTile(this.player.col, lane);
+        if (picked > 0) {
+          this.runCoins += picked;
+          this.events.onCoin?.(picked);
+          this.events.onScoreChange?.(this.score, this.runCoins);
+        }
+      }
+    }
+  }
+
+  private updateCameraAndPursuer(dt: number): void {
+    // Camera follows the player's furthest progress smoothly without ever creeping ahead
+    // of the player and killing them invisibly (the Canyon Hawk handles idle pressure).
+    const desiredCamRow = Math.max(0, this.score - 1.2, this.player.row - 0.5);
+    const maxCamRow = Math.max(0, this.player.row + 2.5);
+    const nextCam =
+      this.cameraRow + (desiredCamRow - this.cameraRow) * Math.min(1, dt * 6);
+    this.cameraRow = Math.min(maxCamRow, Math.max(this.cameraRow, nextCam));
+
+    // Idle pursuer timer
+    this.idleTimer += dt;
+    if (this.idleTimer >= PURSUER_WARN_TIME) {
+      const progress = Math.min(
+        1,
+        (this.idleTimer - PURSUER_WARN_TIME) /
+          (PURSUER_STRIKE_TIME - PURSUER_WARN_TIME),
+      );
+      this.pursuer.warningLevel = progress;
+      if (!this.alertedPursuer) {
+        this.alertedPursuer = true;
+        this.events.onPursuerAlert?.();
+      }
+      if (this.idleTimer >= PURSUER_STRIKE_TIME) {
+        this.pursuer.active = true;
+        this.pursuer.x = this.player.x;
+        this.pursuer.z = this.player.z;
+        this.pursuer.y = 1.2;
+        this.triggerGameOver('pursuer');
+      }
+    } else {
+      this.pursuer.warningLevel = 0;
+    }
+  }
+
+  private checkHazards(): void {
+    if (this.phase !== 'playing') return;
+
+    if (isOutOfBounds(this.player.x, this.player.row, this.cameraRow)) {
+      this.triggerGameOver('offscreen');
+      return;
+    }
+
+    // Check road/rail collisions when grounded or touching down on target lane
+    if (!this.player.isHopping || this.player.hopProgress >= 0.86) {
+      const checkRow = this.player.isHopping ? this.player.targetRow : this.player.row;
+      const lane = this.lanes.get(checkRow);
+      if (checkVehicleCollision(this.player.x, lane)) {
+        this.triggerGameOver('collision');
+        return;
+      }
+      if (checkTrainCollision(this.player.x, lane)) {
+        this.triggerGameOver('collision');
+        return;
+      }
+    }
+  }
+
+  private triggerGameOver(reason: GameOverReason): void {
+    if (this.phase === 'gameover') return;
+    this.phase = 'gameover';
+    this.gameOverReason = reason;
+    this.player.isHopping = false;
+
+    if (reason === 'drowned') {
+      this.events.onSplash?.(this.player.x, this.player.z);
+    } else {
+      this.events.onCrash?.(this.player.x, this.player.z);
+    }
+
+    this.events.onGameOver?.(reason, this.score, this.runCoins);
+  }
+
+  private ensureLanesAround(centerRow: number): void {
+    const targetMax = centerRow + LANES_AHEAD;
+    while (this.highestGeneratedRow < targetMax) {
+      const nextRow = this.highestGeneratedRow + 1;
+      const lane = this.generator.generateLane(nextRow);
+      this.lanes.set(nextRow, lane);
+      this.highestGeneratedRow = nextRow;
+    }
+
+    const minKeep = Math.floor(this.cameraRow) - LANES_BEHIND;
+    for (const row of this.lanes.keys()) {
+      if (row < minKeep) {
+        this.lanes.delete(row);
+      }
+    }
+  }
+}

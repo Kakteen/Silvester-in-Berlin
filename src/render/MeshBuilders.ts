@@ -1,0 +1,983 @@
+import * as THREE from 'three';
+import type { SkinId, VehicleKind } from '../types/game';
+import type { MaterialPalette } from './Materials';
+
+export interface SharedGeometries {
+  unitBox: THREE.BoxGeometry;
+  unitBoxEdges: THREE.EdgesGeometry;
+  cylinder8: THREE.CylinderGeometry;
+  cone6: THREE.ConeGeometry;
+  dodeca: THREE.DodecahedronGeometry;
+  octa: THREE.OctahedronGeometry;
+  plane: THREE.PlaneGeometry;
+  dispose: () => void;
+}
+
+export function createSharedGeometries(): SharedGeometries {
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const unitBoxEdges = new THREE.EdgesGeometry(unitBox, 15);
+  const cylinder8 = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
+  const cone6 = new THREE.ConeGeometry(0.5, 1, 6);
+  const dodeca = new THREE.DodecahedronGeometry(0.5, 0);
+  const octa = new THREE.OctahedronGeometry(0.5, 0);
+  const plane = new THREE.PlaneGeometry(1, 1);
+
+  return {
+    unitBox,
+    unitBoxEdges,
+    cylinder8,
+    cone6,
+    dodeca,
+    octa,
+    plane,
+    dispose: () => {
+      unitBox.dispose();
+      unitBoxEdges.dispose();
+      cylinder8.dispose();
+      cone6.dispose();
+      dodeca.dispose();
+      octa.dispose();
+      plane.dispose();
+    },
+  };
+}
+
+function addPart(
+  parent: THREE.Group,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  pos: [number, number, number],
+  scale: [number, number, number],
+  rot: [number, number, number] = [0, 0, 0],
+  castShadow = true,
+  receiveShadow = true,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(pos[0], pos[1], pos[2]);
+  mesh.scale.set(scale[0], scale[1], scale[2]);
+  mesh.rotation.set(rot[0], rot[1], rot[2]);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addVoxelBox(
+  parent: THREE.Group,
+  geo: SharedGeometries,
+  mat: THREE.Material,
+  outlineMat: THREE.LineBasicMaterial,
+  pos: [number, number, number],
+  scale: [number, number, number],
+  rot: [number, number, number] = [0, 0, 0],
+  castShadow = true,
+  receiveShadow = true,
+): THREE.Mesh {
+  const mesh = addPart(
+    parent,
+    geo.unitBox,
+    mat,
+    pos,
+    scale,
+    rot,
+    castShadow,
+    receiveShadow,
+  );
+  const edges = new THREE.LineSegments(geo.unitBoxEdges, outlineMat);
+  edges.scale.setScalar(1.004);
+  mesh.add(edges);
+  return mesh;
+}
+
+export function buildCharacterModel(
+  skinId: SkinId,
+  geo: SharedGeometries,
+): { group: THREE.Group; dispose: () => void } {
+  const group = new THREE.Group();
+  const mats: THREE.Material[] = [];
+  const outlineMat = new THREE.LineBasicMaterial({ color: 0x1a1715 });
+  mats.push(outlineMat);
+
+  const mat = (
+    color: number,
+    roughness = 0.68,
+    metalness = 0.05,
+    emissive = 0x000000,
+    emissiveIntensity = 0,
+  ) => {
+    const m = new THREE.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness,
+      emissive,
+      emissiveIntensity,
+      flatShading: true,
+    });
+    mats.push(m);
+    return m;
+  };
+
+  const darkEye = mat(0x181c24, 0.3, 0.15);
+
+  if (skinId === 'kip') {
+    // Boxendes Känguru: Boxhandschuhe, roter Schal, dicke dunkle Outlines
+    const fur = mat(0xb07850, 0.78, 0.03);
+    const furDark = mat(0x6f4122, 0.82, 0.03);
+    const snoutDark = mat(0x7c4828, 0.78, 0.03);
+    const belly = mat(0xf4dec0, 0.8, 0.02);
+    const innerEar = mat(0xf4979c, 0.72, 0.02);
+    const redGear = mat(0xdc2626, 0.48, 0.08);
+
+    // Big dark brown kangaroo feet
+    addVoxelBox(
+      group,
+      geo,
+      furDark,
+      outlineMat,
+      [-0.16, 0.05, -0.05],
+      [0.16, 0.1, 0.34],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      furDark,
+      outlineMat,
+      [0.16, 0.05, -0.05],
+      [0.16, 0.1, 0.34],
+    );
+    // Muscular thighs
+    addVoxelBox(group, geo, fur, outlineMat, [-0.15, 0.18, 0.03], [0.15, 0.18, 0.22]);
+    addVoxelBox(group, geo, fur, outlineMat, [0.15, 0.18, 0.03], [0.15, 0.18, 0.22]);
+
+    // Upright voxel torso + cream belly patch
+    addVoxelBox(group, geo, fur, outlineMat, [0, 0.37, 0.01], [0.38, 0.36, 0.3]);
+    addVoxelBox(
+      group,
+      geo,
+      belly,
+      outlineMat,
+      [0, 0.36, -0.145],
+      [0.24, 0.28, 0.04],
+      [0, 0, 0],
+      false,
+    );
+
+    // Red scarf around neck + fluttering tail end
+    addVoxelBox(group, geo, redGear, outlineMat, [0, 0.56, 0], [0.42, 0.08, 0.34]);
+    addVoxelBox(
+      group,
+      geo,
+      redGear,
+      outlineMat,
+      [0.12, 0.48, 0.19],
+      [0.1, 0.14, 0.06],
+      [0.25, 0, 0],
+    );
+
+    // Short arms + iconic red boxing gloves
+    addVoxelBox(group, geo, fur, outlineMat, [-0.24, 0.43, -0.08], [0.1, 0.08, 0.14]);
+    addVoxelBox(group, geo, fur, outlineMat, [0.24, 0.43, -0.08], [0.1, 0.08, 0.14]);
+    addVoxelBox(
+      group,
+      geo,
+      redGear,
+      outlineMat,
+      [-0.31, 0.47, -0.2],
+      [0.16, 0.16, 0.17],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      redGear,
+      outlineMat,
+      [0.31, 0.47, -0.2],
+      [0.16, 0.16, 0.17],
+    );
+
+    // Thick balancing tail behind
+    addVoxelBox(
+      group,
+      geo,
+      fur,
+      outlineMat,
+      [0, 0.2, 0.26],
+      [0.14, 0.14, 0.34],
+      [-0.28, 0, 0],
+    );
+
+    // Boxy kangaroo head + dark brown muzzle + eyes
+    addVoxelBox(group, geo, fur, outlineMat, [0, 0.72, -0.02], [0.34, 0.26, 0.28]);
+    addVoxelBox(group, geo, snoutDark, outlineMat, [0, 0.65, -0.2], [0.16, 0.1, 0.12]);
+    addVoxelBox(
+      group,
+      geo,
+      darkEye,
+      outlineMat,
+      [-0.1, 0.74, -0.17],
+      [0.06, 0.07, 0.03],
+      [0, 0, 0],
+      false,
+    );
+    addVoxelBox(
+      group,
+      geo,
+      darkEye,
+      outlineMat,
+      [0.1, 0.74, -0.17],
+      [0.06, 0.07, 0.03],
+      [0, 0, 0],
+      false,
+    );
+
+    // Tall voxel ears with pink inner stripe
+    addVoxelBox(group, geo, fur, outlineMat, [-0.12, 0.93, 0], [0.1, 0.2, 0.09]);
+    addVoxelBox(group, geo, fur, outlineMat, [0.12, 0.93, 0], [0.1, 0.2, 0.09]);
+    addPart(
+      group,
+      geo.unitBox,
+      innerEar,
+      [-0.12, 0.92, -0.048],
+      [0.05, 0.13, 0.02],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      innerEar,
+      [0.12, 0.92, -0.048],
+      [0.05, 0.13, 0.02],
+      [0, 0, 0],
+      false,
+    );
+  } else {
+    // Kleinkünstler: Beanie, Brille, Mikro, Stoffbeutel, Jeans & weiße Sneaker
+    const beanie = mat(0x278283, 0.8, 0.02);
+    const beanieCuff = mat(0x1f6b6c, 0.82, 0.02);
+    const skin = mat(0xf7c9a3, 0.72, 0.02);
+    const beard = mat(0x6c4627, 0.84, 0.02);
+    const shirt = mat(0x1f2937, 0.78, 0.04);
+    const jeans = mat(0x3258a8, 0.75, 0.04);
+    const sneaker = mat(0xf8fafc, 0.55, 0.05);
+    const toteBag = mat(0xd4aa5d, 0.8, 0.02);
+    const micHead = mat(0xcbd5e1, 0.3, 0.75);
+    const micHandle = mat(0x334155, 0.45, 0.4);
+
+    // White sneakers
+    addVoxelBox(
+      group,
+      geo,
+      sneaker,
+      outlineMat,
+      [-0.13, 0.05, -0.04],
+      [0.16, 0.1, 0.26],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      sneaker,
+      outlineMat,
+      [0.13, 0.05, -0.04],
+      [0.16, 0.1, 0.26],
+    );
+
+    // Blue jeans legs
+    addVoxelBox(group, geo, jeans, outlineMat, [-0.13, 0.19, 0], [0.16, 0.2, 0.2]);
+    addVoxelBox(group, geo, jeans, outlineMat, [0.13, 0.19, 0], [0.16, 0.2, 0.2]);
+
+    // Dark charcoal hoodie/shirt torso
+    addVoxelBox(group, geo, shirt, outlineMat, [0, 0.42, 0], [0.44, 0.3, 0.28]);
+
+    // Tan Stoffbeutel (tote bag) hanging at left hip + strap
+    addVoxelBox(
+      group,
+      geo,
+      toteBag,
+      outlineMat,
+      [-0.27, 0.33, 0.02],
+      [0.12, 0.22, 0.22],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      toteBag,
+      outlineMat,
+      [-0.24, 0.49, 0.02],
+      [0.05, 0.12, 0.06],
+    );
+
+    // Right arm holding silver microphone
+    addVoxelBox(group, geo, shirt, outlineMat, [0.26, 0.47, -0.04], [0.1, 0.14, 0.14]);
+    addVoxelBox(group, geo, skin, outlineMat, [0.27, 0.42, -0.15], [0.09, 0.09, 0.12]);
+    addVoxelBox(
+      group,
+      geo,
+      micHandle,
+      outlineMat,
+      [0.28, 0.49, -0.21],
+      [0.05, 0.14, 0.05],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      micHead,
+      outlineMat,
+      [0.28, 0.59, -0.21],
+      [0.09, 0.09, 0.09],
+    );
+
+    // Left arm
+    addVoxelBox(group, geo, shirt, outlineMat, [-0.26, 0.44, 0], [0.1, 0.18, 0.14]);
+
+    // Head + beard + sideburns + glasses + ribbed teal beanie
+    addVoxelBox(group, geo, skin, outlineMat, [0, 0.72, 0], [0.38, 0.26, 0.32]);
+    addVoxelBox(group, geo, beard, outlineMat, [0, 0.62, -0.02], [0.4, 0.1, 0.34]);
+    // Sideburns
+    addVoxelBox(group, geo, beard, outlineMat, [-0.19, 0.73, 0.02], [0.04, 0.14, 0.28]);
+    addVoxelBox(group, geo, beard, outlineMat, [0.19, 0.73, 0.02], [0.04, 0.14, 0.28]);
+
+    // Dark rectangular indie glasses
+    addVoxelBox(
+      group,
+      geo,
+      darkEye,
+      outlineMat,
+      [-0.09, 0.74, -0.17],
+      [0.12, 0.07, 0.03],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      darkEye,
+      outlineMat,
+      [0.09, 0.74, -0.17],
+      [0.12, 0.07, 0.03],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      darkEye,
+      outlineMat,
+      [0, 0.75, -0.17],
+      [0.08, 0.03, 0.03],
+      [0, 0, 0],
+      false,
+    );
+
+    // Teal beanie + cuff
+    addVoxelBox(group, geo, beanieCuff, outlineMat, [0, 0.87, 0], [0.41, 0.08, 0.35]);
+    addVoxelBox(group, geo, beanie, outlineMat, [0, 0.96, 0.01], [0.36, 0.11, 0.31]);
+  }
+
+  return {
+    group,
+    dispose: () => {
+      mats.forEach((m) => m.dispose());
+    },
+  };
+}
+
+export function buildTreeModel(
+  variant: number,
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  const foliageMat = palette.foliage[variant % palette.foliage.length];
+  const scaleMod = 0.92 + (variant % 3) * 0.09;
+
+  // Boxy Berlin-Kiez voxel tree: brown trunk + two stacked cube crowns with dark outlines
+  addVoxelBox(
+    group,
+    geo,
+    palette.bark,
+    palette.outline,
+    [0, 0.2, 0],
+    [0.24, 0.4, 0.24],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    foliageMat,
+    palette.outline,
+    [0, 0.58 * scaleMod, 0],
+    [0.74, 0.44 * scaleMod, 0.74],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    foliageMat,
+    palette.outline,
+    [0, 0.96 * scaleMod, 0],
+    [0.48, 0.36 * scaleMod, 0.48],
+  );
+
+  return group;
+}
+
+export function buildSpaetiModel(
+  variant: number,
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  const flip = variant % 2 === 0 ? 1 : -1;
+
+  // Ochre Späti-Kiosk body + red sloped/stepped roof + glowing shopfront window
+  addVoxelBox(
+    group,
+    geo,
+    palette.spaetiWall,
+    palette.outline,
+    [0, 0.38, 0],
+    [0.86, 0.76, 0.82],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.spaetiRoof,
+    palette.outline,
+    [0, 0.84, 0],
+    [0.92, 0.18, 0.88],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.spaetiSign,
+    palette.outline,
+    [0, 0.44, 0.42 * flip],
+    [0.54, 0.3, 0.05],
+    [0, 0, 0],
+    false,
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.spaetiRoof,
+    palette.outline,
+    [0, 0.64, 0.44 * flip],
+    [0.7, 0.1, 0.14],
+  );
+  return group;
+}
+
+export function buildAltpapierModel(
+  variant: number,
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  const rotY = (variant % 2) * (Math.PI / 2);
+  group.rotation.y = rotY;
+
+  // Classic Berlin blue Altpapier bin + yellow/dark lid + paper slot
+  addVoxelBox(
+    group,
+    geo,
+    palette.altpapierBlue,
+    palette.outline,
+    [0, 0.3, 0],
+    [0.64, 0.6, 0.56],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.altpapierLid,
+    palette.outline,
+    [0, 0.64, 0],
+    [0.68, 0.12, 0.6],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.wheelTire,
+    palette.outline,
+    [0, 0.46, 0.29],
+    [0.42, 0.08, 0.04],
+    [0, 0, 0],
+    false,
+  );
+  return group;
+}
+
+export function buildRockModel(
+  variant: number,
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  const rotY = (variant * 1.1) % Math.PI;
+  addVoxelBox(
+    group,
+    geo,
+    palette.rock,
+    palette.outline,
+    [0, 0.22, 0],
+    [0.68, 0.44, 0.64],
+    [0, rotY * 0.25, 0],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.rock,
+    palette.outline,
+    [-0.14, 0.44, 0.06],
+    [0.38, 0.22, 0.36],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.rockMoss,
+    palette.outline,
+    [0.12, 0.47, -0.06],
+    [0.34, 0.1, 0.32],
+  );
+  return group;
+}
+
+export function buildVehicleModel(
+  kind: VehicleKind,
+  colorIndex: number,
+  direction: 1 | -1,
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  const bodyMat = palette.vehicleBodies[colorIndex % palette.vehicleBodies.length];
+
+  if (kind === 'car') {
+    addVoxelBox(group, geo, bodyMat, palette.outline, [0, 0.26, 0], [1.55, 0.28, 0.78]);
+    addVoxelBox(
+      group,
+      geo,
+      bodyMat,
+      palette.outline,
+      [-0.08, 0.5, 0],
+      [0.85, 0.24, 0.68],
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.glass,
+      [-0.08, 0.5, 0],
+      [0.89, 0.18, 0.7],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.headlight,
+      [0.78, 0.27, -0.24],
+      [0.05, 0.1, 0.14],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.headlight,
+      [0.78, 0.27, 0.24],
+      [0.05, 0.1, 0.14],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.taillight,
+      [-0.78, 0.27, -0.24],
+      [0.05, 0.1, 0.14],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.taillight,
+      [-0.78, 0.27, 0.24],
+      [0.05, 0.1, 0.14],
+      [0, 0, 0],
+      false,
+    );
+    for (const wx of [-0.46, 0.46]) {
+      for (const wz of [-0.4, 0.4]) {
+        const tire = addPart(
+          group,
+          geo.cylinder8,
+          palette.wheelTire,
+          [wx, 0.14, wz],
+          [0.28, 0.1, 0.28],
+          [Math.PI / 2, 0, 0],
+        );
+        tire.userData.isWheel = true;
+        const rim = addPart(
+          group,
+          geo.cylinder8,
+          palette.wheelRim,
+          [wx, 0.14, wz * 1.04],
+          [0.15, 0.11, 0.15],
+          [Math.PI / 2, 0, 0],
+          false,
+        );
+        rim.userData.isWheel = true;
+      }
+    }
+  } else if (kind === 'van') {
+    addVoxelBox(group, geo, bodyMat, palette.outline, [0, 0.38, 0], [1.95, 0.54, 0.82]);
+    addVoxelBox(
+      group,
+      geo,
+      palette.wheelRim,
+      palette.outline,
+      [0, 0.67, 0],
+      [1.4, 0.06, 0.72],
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.glass,
+      [0.68, 0.48, 0],
+      [0.46, 0.24, 0.84],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.headlight,
+      [0.98, 0.28, -0.26],
+      [0.05, 0.11, 0.15],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.headlight,
+      [0.98, 0.28, 0.26],
+      [0.05, 0.11, 0.15],
+      [0, 0, 0],
+      false,
+    );
+    for (const wx of [-0.58, 0.58]) {
+      for (const wz of [-0.42, 0.42]) {
+        const tire = addPart(
+          group,
+          geo.cylinder8,
+          palette.wheelTire,
+          [wx, 0.15, wz],
+          [0.3, 0.11, 0.3],
+          [Math.PI / 2, 0, 0],
+        );
+        tire.userData.isWheel = true;
+      }
+    }
+  } else {
+    // Cargo Truck (matching the boxy cobalt/colored Kiez truck)
+    addVoxelBox(
+      group,
+      geo,
+      bodyMat,
+      palette.outline,
+      [0.95, 0.42, 0],
+      [0.85, 0.62, 0.84],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      bodyMat,
+      palette.outline,
+      [-0.48, 0.52, 0],
+      [1.86, 0.74, 0.88],
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.glass,
+      [1.14, 0.52, 0],
+      [0.5, 0.26, 0.86],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.headlight,
+      [1.38, 0.28, -0.28],
+      [0.05, 0.12, 0.15],
+      [0, 0, 0],
+      false,
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.headlight,
+      [1.38, 0.28, 0.28],
+      [0.05, 0.12, 0.15],
+      [0, 0, 0],
+      false,
+    );
+    for (const wx of [-1.05, -0.15, 0.95]) {
+      for (const wz of [-0.44, 0.44]) {
+        const tire = addPart(
+          group,
+          geo.cylinder8,
+          palette.wheelTire,
+          [wx, 0.16, wz],
+          [0.32, 0.12, 0.32],
+          [Math.PI / 2, 0, 0],
+        );
+        tire.userData.isWheel = true;
+      }
+    }
+  }
+
+  group.rotation.y = direction === 1 ? 0 : Math.PI;
+  return group;
+}
+
+export function buildTrainModel(
+  length: number,
+  direction: 1 | -1,
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  // Berlin yellow & red 3-car Straßenbahn (Tram) with dark outlines
+  const group = new THREE.Group();
+  const carCount = 3;
+  const carLen = (length - 0.8) / carCount;
+  const startX = -length * 0.5 + carLen * 0.5;
+
+  for (let i = 0; i < carCount; i++) {
+    const cx = startX + i * (carLen + 0.35);
+    addVoxelBox(
+      group,
+      geo,
+      palette.trainBody,
+      palette.outline,
+      [cx, 0.56, 0],
+      [carLen, 0.78, 0.86],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      palette.trainStripe,
+      palette.outline,
+      [cx, 0.36, 0],
+      [carLen + 0.02, 0.16, 0.88],
+    );
+    addPart(
+      group,
+      geo.unitBox,
+      palette.glass,
+      [cx, 0.68, 0],
+      [carLen * 0.84, 0.22, 0.88],
+      [0, 0, 0],
+      false,
+    );
+    addVoxelBox(
+      group,
+      geo,
+      palette.wheelTire,
+      palette.outline,
+      [cx - carLen * 0.28, 0.12, 0],
+      [0.9, 0.18, 0.7],
+    );
+    addVoxelBox(
+      group,
+      geo,
+      palette.wheelTire,
+      palette.outline,
+      [cx + carLen * 0.28, 0.12, 0],
+      [0.9, 0.18, 0.7],
+    );
+  }
+
+  // Pantograph on lead car roof
+  addVoxelBox(
+    group,
+    geo,
+    palette.signalPole,
+    palette.outline,
+    [0, 1.06, 0],
+    [0.85, 0.18, 0.4],
+  );
+
+  // Front nose headlight bar
+  const frontX = length * 0.5;
+  addPart(
+    group,
+    geo.unitBox,
+    palette.headlight,
+    [frontX - 0.1, 0.46, 0],
+    [0.12, 0.26, 0.7],
+    [0, 0, 0],
+    false,
+  );
+
+  group.rotation.y = direction === 1 ? 0 : Math.PI;
+  return group;
+}
+
+export function buildSignalBeacon(
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): { group: THREE.Group; lightMat: THREE.MeshStandardMaterial } {
+  const group = new THREE.Group();
+  const lightMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.2,
+    roughness: 0.25,
+  });
+
+  addVoxelBox(
+    group,
+    geo,
+    palette.signalPole,
+    palette.outline,
+    [0, 0.5, 0],
+    [0.1, 1.0, 0.1],
+  );
+  addVoxelBox(group, geo, lightMat, palette.outline, [0, 1.06, 0], [0.24, 0.24, 0.22]);
+  return { group, lightMat };
+}
+
+export function buildLogModel(
+  width: number,
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  addVoxelBox(
+    group,
+    geo,
+    palette.bark,
+    palette.outline,
+    [0, 0.02, 0],
+    [width, 0.46, 0.54],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.woodEnd,
+    palette.outline,
+    [-width * 0.5, 0.02, 0],
+    [0.04, 0.4, 0.46],
+    [0, 0, 0],
+    false,
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.woodEnd,
+    palette.outline,
+    [width * 0.5, 0.02, 0],
+    [0.04, 0.4, 0.46],
+    [0, 0, 0],
+    false,
+  );
+  return group;
+}
+
+export function buildLilyPadModel(
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  // Square green voxel lilypad with dark outline matching the Berlin-Kiez map sheet
+  const group = new THREE.Group();
+  addVoxelBox(
+    group,
+    geo,
+    palette.lilyPad,
+    palette.outline,
+    [0, 0.04, 0],
+    [0.84, 0.1, 0.84],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    palette.lilyFlower,
+    palette.outline,
+    [0.2, 0.14, 0.18],
+    [0.18, 0.1, 0.18],
+  );
+  return group;
+}
+
+export function buildCoinModel(
+  geo: SharedGeometries,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  addPart(
+    group,
+    geo.cylinder8,
+    palette.coinGold,
+    [0, 0.36, 0],
+    [0.44, 0.1, 0.44],
+    [Math.PI / 2, 0, 0],
+  );
+  addPart(
+    group,
+    geo.octa,
+    palette.coinCore,
+    [0, 0.36, 0],
+    [0.24, 0.24, 0.18],
+    [0, 0, 0],
+    false,
+  );
+  return group;
+}
+
+export function buildHawkModel(geo: SharedGeometries): {
+  group: THREE.Group;
+  leftWing: THREE.Group;
+  rightWing: THREE.Group;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  const outlineMat = new THREE.LineBasicMaterial({ color: 0x1a1715 });
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x78350f,
+    roughness: 0.72,
+    flatShading: true,
+  });
+  const wingMat = new THREE.MeshStandardMaterial({
+    color: 0x92400e,
+    roughness: 0.75,
+    flatShading: true,
+  });
+  const beakMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    roughness: 0.4,
+    flatShading: true,
+  });
+
+  addVoxelBox(group, geo, bodyMat, outlineMat, [0, 0, 0], [0.42, 0.3, 0.9]);
+  addVoxelBox(group, geo, bodyMat, outlineMat, [0, 0.06, -0.52], [0.3, 0.24, 0.32]);
+  addVoxelBox(group, geo, beakMat, outlineMat, [0, 0.03, -0.74], [0.14, 0.12, 0.2]);
+
+  const leftWing = new THREE.Group();
+  leftWing.position.set(-0.2, 0.06, 0);
+  addVoxelBox(leftWing, geo, wingMat, outlineMat, [-0.55, 0, 0.04], [1.1, 0.08, 0.45]);
+  group.add(leftWing);
+
+  const rightWing = new THREE.Group();
+  rightWing.position.set(0.2, 0.06, 0);
+  addVoxelBox(rightWing, geo, wingMat, outlineMat, [0.55, 0, 0.04], [1.1, 0.08, 0.45]);
+  group.add(rightWing);
+
+  return {
+    group,
+    leftWing,
+    rightWing,
+    dispose: () => {
+      outlineMat.dispose();
+      bodyMat.dispose();
+      wingMat.dispose();
+      beakMat.dispose();
+    },
+  };
+}
