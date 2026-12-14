@@ -6,7 +6,8 @@ export type LaneType = 'grass' | 'road' | 'rail' | 'river';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
-export type GameOverReason = 'collision' | 'drowned' | 'offscreen' | 'pursuer';
+export type GameOverReason =
+  'collision' | 'drowned' | 'offscreen' | 'pursuer' | 'enemy';
 
 export type ObstacleKind = 'tree' | 'rock' | 'spaeti' | 'altpapier';
 
@@ -51,6 +52,16 @@ export interface CoinItem {
   collected: boolean;
 }
 
+export interface StreetEnemy {
+  id: number;
+  x: number;
+  direction: 1 | -1;
+  speed: number;
+  minX: number;
+  maxX: number;
+  chasing: boolean;
+}
+
 export interface TrainState {
   active: boolean;
   warning: boolean;
@@ -72,6 +83,7 @@ export interface LaneData {
   vehicles: Vehicle[];
   riverItems: RiverItem[];
   coins: CoinItem[];
+  enemies: StreetEnemy[];
   train?: TrainState;
   hasLilyPads?: boolean;
 }

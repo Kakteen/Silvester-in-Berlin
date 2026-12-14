@@ -1163,3 +1163,176 @@ export function buildPenguinModel(geo: SharedGeometries): {
     },
   };
 }
+
+export function buildEnemyModel(geo: SharedGeometries): {
+  group: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  alertBadge: THREE.Group;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  const outlineMat = new THREE.LineBasicMaterial({ color: 0x181512 });
+  const bootsMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2f2f,
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.82,
+    flatShading: true,
+  });
+  const coatMat = new THREE.MeshStandardMaterial({
+    color: 0x57534e,
+    roughness: 0.86,
+    flatShading: true,
+  });
+  const patchMat = new THREE.MeshStandardMaterial({
+    color: 0x6b705c,
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const packMat = new THREE.MeshStandardMaterial({
+    color: 0x8d6e4c,
+    roughness: 0.82,
+    flatShading: true,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xf1c29b,
+    roughness: 0.72,
+    flatShading: true,
+  });
+  const beardMat = new THREE.MeshStandardMaterial({
+    color: 0x4b3621,
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const beanieMat = new THREE.MeshStandardMaterial({
+    color: 0x881337,
+    roughness: 0.78,
+    flatShading: true,
+  });
+  const eyeMat = new THREE.MeshStandardMaterial({
+    color: 0x181c24,
+    roughness: 0.3,
+  });
+  const alertMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.7,
+    roughness: 0.3,
+    flatShading: true,
+  });
+
+  // Worn boots & trousers
+  addVoxelBox(
+    group,
+    geo,
+    bootsMat,
+    outlineMat,
+    [-0.11, 0.05, -0.02],
+    [0.13, 0.1, 0.18],
+  );
+  addVoxelBox(group, geo, bootsMat, outlineMat, [0.11, 0.05, -0.02], [0.13, 0.1, 0.18]);
+  addVoxelBox(group, geo, pantsMat, outlineMat, [-0.11, 0.19, 0], [0.14, 0.18, 0.16]);
+  addVoxelBox(group, geo, pantsMat, outlineMat, [0.11, 0.19, 0], [0.14, 0.18, 0.16]);
+
+  // Winter parka coat + olive shoulder/chest patch + rolled bedroll backpack
+  addVoxelBox(group, geo, coatMat, outlineMat, [0, 0.42, 0], [0.44, 0.34, 0.3]);
+  addVoxelBox(
+    group,
+    geo,
+    patchMat,
+    outlineMat,
+    [-0.1, 0.44, -0.155],
+    [0.14, 0.14, 0.03],
+    [0, 0, 0],
+    false,
+  );
+  addVoxelBox(group, geo, packMat, outlineMat, [0, 0.44, 0.21], [0.32, 0.26, 0.14]);
+  addVoxelBox(group, geo, patchMat, outlineMat, [0, 0.61, 0.21], [0.36, 0.1, 0.12]);
+
+  // Scruffy face, beard, fierce brow eyes, and burgundy knit beanie
+  addVoxelBox(group, geo, skinMat, outlineMat, [0, 0.72, 0], [0.32, 0.26, 0.28]);
+  addVoxelBox(group, geo, beardMat, outlineMat, [0, 0.63, -0.04], [0.34, 0.11, 0.26]);
+  addPart(
+    group,
+    geo.unitBox,
+    eyeMat,
+    [-0.08, 0.75, -0.15],
+    [0.06, 0.05, 0.03],
+    [0, 0, -0.18],
+    false,
+  );
+  addPart(
+    group,
+    geo.unitBox,
+    eyeMat,
+    [0.08, 0.75, -0.15],
+    [0.06, 0.05, 0.03],
+    [0, 0, 0.18],
+    false,
+  );
+  addVoxelBox(group, geo, beanieMat, outlineMat, [0, 0.87, 0], [0.35, 0.12, 0.3]);
+  addVoxelBox(group, geo, beanieMat, outlineMat, [0, 0.96, 0.02], [0.24, 0.08, 0.22]);
+
+  // Articulated arms for walking & lunging
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.27, 0.52, 0);
+  addVoxelBox(leftArm, geo, coatMat, outlineMat, [0, -0.12, 0], [0.11, 0.24, 0.12]);
+  addVoxelBox(leftArm, geo, skinMat, outlineMat, [0, -0.26, 0], [0.09, 0.08, 0.1]);
+  group.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.27, 0.52, 0);
+  addVoxelBox(rightArm, geo, coatMat, outlineMat, [0, -0.12, 0], [0.11, 0.24, 0.12]);
+  addVoxelBox(rightArm, geo, skinMat, outlineMat, [0, -0.26, 0], [0.09, 0.08, 0.1]);
+  group.add(rightArm);
+
+  // Floating red '!' aggro indicator when chasing player
+  const alertBadge = new THREE.Group();
+  alertBadge.position.set(0, 1.24, 0);
+  addVoxelBox(
+    alertBadge,
+    geo,
+    alertMat,
+    outlineMat,
+    [0, 0.11, 0],
+    [0.08, 0.18, 0.08],
+    [0, 0, 0],
+    false,
+  );
+  addVoxelBox(
+    alertBadge,
+    geo,
+    alertMat,
+    outlineMat,
+    [0, -0.04, 0],
+    [0.08, 0.07, 0.08],
+    [0, 0, 0],
+    false,
+  );
+  alertBadge.visible = false;
+  group.add(alertBadge);
+
+  return {
+    group,
+    leftArm,
+    rightArm,
+    alertBadge,
+    dispose: () => {
+      outlineMat.dispose();
+      bootsMat.dispose();
+      pantsMat.dispose();
+      coatMat.dispose();
+      patchMat.dispose();
+      packMat.dispose();
+      skinMat.dispose();
+      beardMat.dispose();
+      beanieMat.dispose();
+      eyeMat.dispose();
+      alertMat.dispose();
+    },
+  };
+}

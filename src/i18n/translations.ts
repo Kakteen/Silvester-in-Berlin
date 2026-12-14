@@ -45,8 +45,8 @@ export interface Translations {
 
 export const TRANSLATIONS: Record<Language, Translations> = {
   de: {
-    title: 'STRATA HOP',
-    subtitle: 'Berlin-Kiez · Spätis · Straßenbahn & Kanal',
+    title: 'SILVESTER IN BERLIN',
+    subtitle: 'Berlin-Kiez · Spätis · Böller & Schnapspralinen',
     play: 'Spielen',
     resume: 'Weiterspielen',
     restart: 'Nochmal',
@@ -62,7 +62,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     share: 'Ergebnis teilen',
     shareCopied: 'Link & Score kopiert',
     shareText: (score: number) =>
-      `Ich habe ${score} Reihen in Strata Hop erreicht! Kannst du das schlagen?`,
+      `Ich habe ${score} Reihen in Silvester in Berlin erreicht! Kannst du das schlagen?`,
     controlsDesktop: 'WASD / Pfeiltasten zum Springen · P Pause',
     controlsMobile: 'Tippen = Vorwärts · Wischen = Richtung',
     soundOn: 'Ton an',
@@ -90,6 +90,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       drowned: 'Ins tiefe Wasser geplumpst',
       offscreen: 'Aus dem Sichtfeld getrieben',
       pursuer: 'Vom Pinguin vereist und mitgerissen!',
+      enemy: 'Von einem Obdachlosen erwischt!',
     },
     skins: {
       kip: { name: 'Boxendes Känguru', tagline: 'Boxhandschuhe & roter Schal' },
@@ -100,8 +101,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     },
   },
   en: {
-    title: 'STRATA HOP',
-    subtitle: 'Berlin Kiez · Corner Shops · Trams & Canal',
+    title: 'SILVESTER IN BERLIN',
+    subtitle: 'Berlin Kiez · Corner Shops · Trams & Pralines',
     play: 'Play',
     resume: 'Resume',
     restart: 'Play Again',
@@ -117,7 +118,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     share: 'Share Score',
     shareCopied: 'Score copied',
     shareText: (score: number) =>
-      `I reached row ${score} in Strata Hop! Can you beat my run?`,
+      `I reached row ${score} in Silvester in Berlin! Can you beat my run?`,
     controlsDesktop: 'WASD / Arrows to hop · P to pause',
     controlsMobile: 'Tap = Forward · Swipe = Direction',
     soundOn: 'Sound On',
@@ -144,6 +145,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       drowned: 'Splashed into the canal current',
       offscreen: 'Carried beyond the map edge',
       pursuer: 'Frozen and swept away by the Penguin!',
+      enemy: 'Caught by an aggressive street foe!',
     },
     skins: {
       kip: { name: 'Boxing Kangaroo', tagline: 'Boxing gloves & red scarf' },

@@ -8,6 +8,7 @@ import {
   type SkinId,
 } from '../types/game';
 import {
+  checkEnemyCollision,
   checkTrainCollision,
   checkVehicleCollision,
   findRiverSupport,
@@ -19,6 +20,7 @@ import {
   buildAltpapierModel,
   buildCharacterModel,
   buildCoinModel,
+  buildEnemyModel,
   buildLilyPadModel,
   buildLogModel,
   buildPenguinModel,
@@ -49,6 +51,7 @@ interface LaneVisual {
   vehicles: Map<number, THREE.Group>;
   riverItems: Map<number, THREE.Group>;
   coins: Map<number, THREE.Group>;
+  enemies: Map<number, ReturnType<typeof buildEnemyModel>>;
   trainGroup?: THREE.Group;
   signalLightMats: THREE.MeshStandardMaterial[];
 }
@@ -106,6 +109,7 @@ export class ThreeRenderer {
   private elapsed = 0;
   private worldElapsed = 0;
   private freezeBurstTimer = 0;
+  private smoothFreeze = 0;
   private camFocusX = 0;
   private camFocusZ = -1.5;
   private camInitialized = false;
@@ -284,13 +288,14 @@ export class ThreeRenderer {
     this.penguinShadow.visible = false;
     this.scene.add(this.penguinShadow);
 
-    this.iceOverlayGeo = new THREE.PlaneGeometry(46, 36);
+    this.iceOverlayGeo = new THREE.PlaneGeometry(54, 42);
     this.iceOverlayMat = new THREE.MeshStandardMaterial({
-      color: 0xbfe7ff,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 0.25,
+      color: 0xe0f4ff,
+      map: this.palette.iceSheetTexture,
+      emissive: 0x7dd3fc,
+      emissiveIntensity: 0.28,
       roughness: 0.14,
-      metalness: 0.1,
+      metalness: 0.08,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -434,6 +439,7 @@ export class ThreeRenderer {
       if (!currentLane || currentLane !== visual.laneRef) {
         this.scene.remove(visual.group);
         visual.signalLightMats.forEach((m) => m.dispose());
+        visual.enemies.forEach((e) => e.dispose());
         this.laneVisuals.delete(row);
       }
     }
@@ -592,6 +598,15 @@ export class ThreeRenderer {
       coins.set(coin.id, cMesh);
     }
 
+    const enemies = new Map<number, ReturnType<typeof buildEnemyModel>>();
+    for (const enemy of lane.enemies) {
+      const eVis = buildEnemyModel(this.geo);
+      eVis.group.position.set(enemy.x, 0, 0);
+      eVis.group.rotation.y = enemy.direction === 1 ? -Math.PI / 2 : Math.PI / 2;
+      group.add(eVis.group);
+      enemies.set(enemy.id, eVis);
+    }
+
     let trainGroup: THREE.Group | undefined;
     if (lane.type === 'rail' && lane.train) {
       trainGroup = buildTrainModel(
@@ -611,6 +626,7 @@ export class ThreeRenderer {
       vehicles,
       riverItems,
       coins,
+      enemies,
       trainGroup,
       signalLightMats,
     };
@@ -650,6 +666,34 @@ export class ThreeRenderer {
           mesh.rotation.y = this.worldElapsed * 2.6 + coin.id;
           mesh.position.y = Math.sin(this.worldElapsed * 3.2 + coin.id) * 0.06;
         }
+      }
+    }
+
+    for (const enemy of lane.enemies) {
+      const eVis = visual.enemies.get(enemy.id);
+      if (!eVis) continue;
+      eVis.group.position.x = enemy.x;
+      const targetRotY = enemy.direction === 1 ? -Math.PI / 2 : Math.PI / 2;
+      let diff = targetRotY - eVis.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      eVis.group.rotation.y += diff * Math.min(1, dt * 14);
+
+      if (enemy.chasing) {
+        const stride = Math.sin(this.worldElapsed * 18 + enemy.id);
+        eVis.group.position.y = Math.abs(stride) * 0.08;
+        eVis.group.rotation.x = -0.16;
+        eVis.leftArm.rotation.x = -1.15 + stride * 0.38;
+        eVis.rightArm.rotation.x = -1.15 - stride * 0.38;
+        eVis.alertBadge.visible = true;
+        eVis.alertBadge.position.y = 1.24 + Math.sin(this.worldElapsed * 12) * 0.06;
+      } else {
+        const walk = Math.sin(this.worldElapsed * 7 + enemy.id);
+        eVis.group.position.y = Math.abs(walk) * 0.03;
+        eVis.group.rotation.x = 0;
+        eVis.leftArm.rotation.x = walk * 0.45;
+        eVis.rightArm.rotation.x = -walk * 0.45;
+        eVis.alertBadge.visible = false;
       }
     }
 
@@ -699,6 +743,10 @@ export class ThreeRenderer {
       this.playerGroup.rotation.x = -arc * 0.14;
     } else if (sim.phase === 'gameover' && sim.gameOverReason === 'collision') {
       this.playerGroup.scale.set(1.3, 0.35, 1.3);
+    } else if (sim.phase === 'gameover' && sim.gameOverReason === 'enemy') {
+      this.playerGroup.rotation.x = -0.68;
+      this.playerGroup.rotation.z = 0.25;
+      this.playerGroup.scale.set(1.05, 0.85, 1.05);
     } else if (sim.phase === 'gameover' && sim.gameOverReason === 'drowned') {
       this.playerGroup.position.y = -0.45;
       this.playerGroup.scale.set(0.85, 0.85, 0.85);
@@ -765,6 +813,8 @@ export class ThreeRenderer {
         caution = !findRiverSupport(cand.col, lane).supported;
       } else if (lane?.type === 'road') {
         caution = checkVehicleCollision(cand.col, lane);
+      } else if (lane?.type === 'grass') {
+        caution = checkEnemyCollision(cand.col, lane);
       } else if (lane?.type === 'rail' && lane.train) {
         caution =
           lane.train.warning ||
@@ -786,40 +836,52 @@ export class ThreeRenderer {
   private syncPenguinAndFreeze(sim: GameSimulation, dt: number): void {
     const pursuer = sim.pursuer;
 
-    // Smoothly freeze world materials, sky, fog, lighting, and spreading snow/ice sheet
-    const freezeAmount = pursuer.active
+    // Smoothly damp world frost and feathered Eisschicht so the ice creeps in seamlessly
+    const targetFreeze = pursuer.active
       ? pursuer.freezeProgress
       : sim.phase === 'playing'
-        ? pursuer.warningLevel * 0.55
+        ? pursuer.warningLevel * 0.45
         : 0;
 
-    this.palette.applyFreeze(freezeAmount);
+    const freezeLambda = targetFreeze === 0 ? 10 : pursuer.active ? 3.8 : 2.6;
+    this.smoothFreeze = THREE.MathUtils.damp(
+      this.smoothFreeze,
+      targetFreeze,
+      freezeLambda,
+      dt,
+    );
+    if (targetFreeze === 0 && this.smoothFreeze < 0.01) {
+      this.smoothFreeze = 0;
+    }
+
+    this.palette.applyFreeze(this.smoothFreeze);
 
     if (this.scene.background instanceof THREE.Color) {
-      this.scene.background.lerpColors(_warmSky, _iceSky, freezeAmount);
+      this.scene.background.lerpColors(_warmSky, _iceSky, this.smoothFreeze);
     }
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.lerpColors(_warmSky, _iceSky, freezeAmount);
+      this.scene.fog.color.lerpColors(_warmSky, _iceSky, this.smoothFreeze);
     }
-    this.keyLight.color.lerpColors(_warmLight, _iceLight, freezeAmount);
+    this.keyLight.color.lerpColors(_warmLight, _iceLight, this.smoothFreeze);
 
-    if (freezeAmount > 0.04) {
+    if (this.smoothFreeze > 0.015) {
       this.iceOverlay.visible = true;
       this.iceOverlay.position.set(this.camFocusX, 0.048, this.camFocusZ - 1);
-      const radiusScale = pursuer.active ? 0.5 + pursuer.freezeProgress * 1.3 : 1;
+      const radiusScale = 0.4 + this.smoothFreeze * 0.95;
       this.iceOverlay.scale.setScalar(radiusScale);
-      this.iceOverlayMat.opacity = Math.min(0.44, freezeAmount * 0.48);
+      this.iceOverlayMat.opacity = Math.min(0.68, this.smoothFreeze * 0.72);
+      this.iceOverlayMat.emissiveIntensity = 0.25 * this.smoothFreeze;
     } else {
       this.iceOverlay.visible = false;
     }
 
-    if (pursuer.active && pursuer.freezeProgress < 0.98 && !sim.reducedMotion) {
+    if (pursuer.active && this.smoothFreeze < 0.96 && !sim.reducedMotion) {
       this.freezeBurstTimer += dt;
-      if (this.freezeBurstTimer >= 0.055) {
+      if (this.freezeBurstTimer >= 0.065) {
         this.freezeBurstTimer = 0;
         this.spawnBurst(
-          pursuer.x + (Math.random() - 0.5) * 2.0,
-          pursuer.z + (Math.random() - 0.5) * 2.0,
+          pursuer.x + (Math.random() - 0.5) * 1.8,
+          pursuer.z + (Math.random() - 0.5) * 1.8,
           'ice',
         );
       }
@@ -827,15 +889,16 @@ export class ThreeRenderer {
       this.freezeBurstTimer = 0;
     }
 
+    // Penguin only appears once inescapable (pursuer.active === true during gameover)
     if (pursuer.active) {
       this.penguinVisual.group.visible = true;
       this.penguinVisual.group.position.set(pursuer.x, pursuer.y, pursuer.z);
-      // Face +Z toward the player & bottom edge while charging in and dragging player backwards
+      // Face +Z toward the player & bottom edge while sprinting in and dragging player backwards
       this.penguinVisual.group.rotation.y = Math.PI;
       if (!pursuer.capturedPlayer) {
-        this.penguinVisual.group.rotation.x = -0.24;
-        this.penguinVisual.group.rotation.z = Math.sin(this.elapsed * 18) * 0.08;
-        const flap = Math.sin(this.elapsed * 24) * 0.55;
+        this.penguinVisual.group.rotation.x = -0.32;
+        this.penguinVisual.group.rotation.z = Math.sin(this.elapsed * 22) * 0.09;
+        const flap = Math.sin(this.elapsed * 28) * 0.6;
         this.penguinVisual.leftWing.rotation.set(0, 0, flap);
         this.penguinVisual.rightWing.rotation.set(0, 0, -flap);
       } else {
@@ -848,19 +911,6 @@ export class ThreeRenderer {
       this.penguinShadow.visible = true;
       this.penguinShadow.position.set(pursuer.x, 0.038, pursuer.z);
       this.penguinShadow.scale.set(1.05, 1.05, 1);
-    } else if (pursuer.warningLevel > 0.05 && sim.phase === 'playing') {
-      const approachZ = sim.player.z - 2.6 - (1 - pursuer.warningLevel) * 3.5;
-      this.penguinVisual.group.visible = true;
-      this.penguinVisual.group.position.set(sim.player.x, 0, approachZ);
-      this.penguinVisual.group.rotation.y = Math.PI;
-      this.penguinVisual.group.rotation.x = 0;
-      const waddle = Math.sin(this.elapsed * 14) * 0.14;
-      this.penguinVisual.group.rotation.z = waddle;
-      this.penguinVisual.leftWing.rotation.set(0, 0, waddle * 2);
-      this.penguinVisual.rightWing.rotation.set(0, 0, -waddle * 2);
-      this.penguinShadow.visible = true;
-      this.penguinShadow.position.set(sim.player.x, 0.038, approachZ);
-      this.penguinShadow.scale.set(0.9, 0.9, 1);
     } else {
       this.penguinVisual.group.visible = false;
       this.penguinVisual.group.rotation.set(0, 0, 0);
@@ -938,6 +988,7 @@ export class ThreeRenderer {
 
     for (const visual of this.laneVisuals.values()) {
       visual.signalLightMats.forEach((m) => m.dispose());
+      visual.enemies.forEach((e) => e.dispose());
     }
     this.laneVisuals.clear();
 

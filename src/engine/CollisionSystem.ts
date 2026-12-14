@@ -21,6 +21,19 @@ export function checkVehicleCollision(
   return false;
 }
 
+export function checkEnemyCollision(
+  playerX: number,
+  lane: LaneData | undefined,
+): boolean {
+  if (!lane || lane.type !== 'grass' || lane.enemies.length === 0) return false;
+  for (const enemy of lane.enemies) {
+    if (Math.abs(playerX - enemy.x) < 0.48) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function checkTrainCollision(
   playerX: number,
   lane: LaneData | undefined,

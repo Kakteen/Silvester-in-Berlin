@@ -12,6 +12,7 @@ import {
   type PursuerState,
 } from '../types/game';
 import {
+  checkEnemyCollision,
   checkTrainCollision,
   checkVehicleCollision,
   collectCoinsOnTile,
@@ -36,8 +37,8 @@ export interface SimulationEvents {
 
 const LANES_BEHIND = 7;
 const LANES_AHEAD = 26;
-const PURSUER_WARN_TIME = 1.6;
-const PURSUER_STRIKE_TIME = 3.2;
+const PURSUER_WARN_TIME = 3.4;
+const PURSUER_STRIKE_TIME = 5.6;
 
 export class GameSimulation {
   private generator = new WorldGenerator();
@@ -240,19 +241,19 @@ export class GameSimulation {
 
     if (this.phase !== 'playing') {
       if (isFrozenByPenguin && this.pursuer.active) {
-        // Penguin freezes the world into snow & ice rapidly, grabs the player, and drags them backwards
+        // Penguin appears, sprints in rapidly, grabs the player, and drags them backwards while ice spreads smoothly
         this.pursuer.freezeProgress = Math.min(
           1,
-          this.pursuer.freezeProgress + dt * 6.5,
+          this.pursuer.freezeProgress + dt * 2.1,
         );
         if (!this.pursuer.capturedPlayer) {
-          this.pursuer.z += dt * 18.5;
+          this.pursuer.z += dt * 26.5;
           if (this.pursuer.z >= this.player.z - 0.35) {
             this.pursuer.capturedPlayer = true;
             this.pursuer.z = this.player.z - 0.35;
           }
         } else {
-          this.pursuer.z += dt * 9.5;
+          this.pursuer.z += dt * 11.0;
           this.player.x = this.pursuer.x;
           this.player.z = this.pursuer.z + 0.52;
           this.player.y = 0.26;
@@ -269,7 +270,33 @@ export class GameSimulation {
 
   private updateLanes(dt: number): void {
     for (const lane of this.lanes.values()) {
-      if (lane.type === 'road') {
+      if (lane.type === 'grass' && lane.enemies.length > 0) {
+        for (const enemy of lane.enemies) {
+          const rowDist = Math.abs(this.player.row - lane.row);
+          const xDist = Math.abs(this.player.x - enemy.x);
+          const shouldChase = this.phase === 'playing' && rowDist <= 2 && xDist <= 5.0;
+          enemy.chasing = shouldChase;
+
+          if (shouldChase) {
+            if (xDist > 0.08) {
+              enemy.direction = this.player.x > enemy.x ? 1 : -1;
+            }
+            const chaseSpeed = enemy.speed + 1.85 + Math.min(1.0, lane.row / 150);
+            enemy.x += enemy.direction * chaseSpeed * dt;
+            if (enemy.x < enemy.minX) enemy.x = enemy.minX;
+            if (enemy.x > enemy.maxX) enemy.x = enemy.maxX;
+          } else {
+            enemy.x += enemy.direction * enemy.speed * dt;
+            if (enemy.x <= enemy.minX) {
+              enemy.x = enemy.minX;
+              enemy.direction = 1;
+            } else if (enemy.x >= enemy.maxX) {
+              enemy.x = enemy.maxX;
+              enemy.direction = -1;
+            }
+          }
+        }
+      } else if (lane.type === 'road') {
         const delta = lane.direction * lane.speed * dt;
         for (const v of lane.vehicles) {
           v.x += delta;
@@ -432,14 +459,14 @@ export class GameSimulation {
       this.cameraRow + (desiredCamRow - this.cameraRow) * Math.min(1, dt * 4.5);
     this.cameraRow = Math.max(this.cameraRow, Math.min(maxCamRow, nextCam));
 
-    // Idle & back-edge pursuer logic: Penguin warns quickly then strikes
-    if (this.player.row < this.cameraRow - 2.3) {
+    // Idle & back-edge pursuer logic: Penguin waits slightly longer, then rushes in irresistibly
+    if (this.player.row < this.cameraRow - 2.7) {
       this.triggerPenguinStrike();
       return;
     }
 
-    if (this.player.row < this.cameraRow - 1.2) {
-      this.pursuer.warningLevel = Math.max(this.pursuer.warningLevel, 0.8);
+    if (this.player.row < this.cameraRow - 1.6) {
+      this.pursuer.warningLevel = Math.max(this.pursuer.warningLevel, 0.72);
       if (!this.alertedPursuer) {
         this.alertedPursuer = true;
         this.events.onPursuerAlert?.();
@@ -461,26 +488,27 @@ export class GameSimulation {
       if (this.idleTimer >= PURSUER_STRIKE_TIME) {
         this.triggerPenguinStrike();
       }
-    } else if (this.player.row >= this.cameraRow - 1.2) {
+    } else if (this.player.row >= this.cameraRow - 1.6) {
       this.pursuer.warningLevel = 0;
     }
   }
 
   private triggerPenguinStrike(): void {
+    const prevWarning = this.pursuer.warningLevel;
     this.pursuer.active = true;
     this.pursuer.warningLevel = 1;
-    this.pursuer.freezeProgress = 0.32;
+    this.pursuer.freezeProgress = Math.max(0.12, prevWarning * 0.42);
     this.pursuer.capturedPlayer = false;
     this.pursuer.x = this.player.x;
     this.pursuer.y = 0;
-    this.pursuer.z = this.player.z - 4.6;
+    this.pursuer.z = this.player.z - 6.8;
     this.triggerGameOver('pursuer');
   }
 
   private checkHazards(): void {
     if (this.phase !== 'playing') return;
 
-    if (this.player.row < this.cameraRow - 2.3) {
+    if (this.player.row < this.cameraRow - 2.7) {
       this.triggerPenguinStrike();
       return;
     }
@@ -490,7 +518,7 @@ export class GameSimulation {
       return;
     }
 
-    // Check road/rail collisions when grounded or touching down on target lane
+    // Check road/rail/enemy collisions when grounded or touching down on target lane
     if (!this.player.isHopping || this.player.hopProgress >= 0.86) {
       const checkRow = this.player.isHopping ? this.player.targetRow : this.player.row;
       const lane = this.lanes.get(checkRow);
@@ -500,6 +528,10 @@ export class GameSimulation {
       }
       if (checkTrainCollision(this.player.x, lane)) {
         this.triggerGameOver('collision');
+        return;
+      }
+      if (checkEnemyCollision(this.player.x, lane)) {
+        this.triggerGameOver('enemy');
         return;
       }
     }

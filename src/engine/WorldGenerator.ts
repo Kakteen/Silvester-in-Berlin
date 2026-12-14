@@ -8,6 +8,7 @@ import {
   type LaneType,
   type Obstacle,
   type RiverItem,
+  type StreetEnemy,
   type TrainState,
   type Vehicle,
   type VehicleKind,
@@ -171,6 +172,7 @@ export class WorldGenerator {
         vehicles: [],
         riverItems: [],
         coins,
+        enemies: [],
       };
     }
 
@@ -228,6 +230,44 @@ export class WorldGenerator {
       });
     }
 
+    // Optional street enemy patrolling a wide open grass stretch (row >= 5)
+    const enemies: StreetEnemy[] = [];
+    if (row >= 5 && this.rng.next() < 0.28 + difficulty * 0.14) {
+      // Find the widest contiguous open stretch so the player always has space to dodge
+      let bestStart = 0;
+      let bestEnd = -1;
+      let curStart = -PLAYABLE_HALF_WIDTH;
+      let inRun = false;
+      for (let col = -PLAYABLE_HALF_WIDTH; col <= PLAYABLE_HALF_WIDTH; col++) {
+        if (!blocked.has(col)) {
+          if (!inRun) {
+            curStart = col;
+            inRun = true;
+          }
+          if (col - curStart >= bestEnd - bestStart) {
+            bestStart = curStart;
+            bestEnd = col;
+          }
+        } else {
+          inRun = false;
+        }
+      }
+      if (bestEnd - bestStart >= 2) {
+        const minX = bestStart - 0.15;
+        const maxX = bestEnd + 0.15;
+        const startX = (minX + maxX) * 0.5;
+        enemies.push({
+          id: this.nextEntityId++,
+          x: startX,
+          direction: this.rng.next() < 0.5 ? 1 : -1,
+          speed: this.randRange(1.15, 1.55),
+          minX,
+          maxX,
+          chasing: false,
+        });
+      }
+    }
+
     return {
       row,
       type: 'grass',
@@ -237,6 +277,7 @@ export class WorldGenerator {
       vehicles: [],
       riverItems: [],
       coins,
+      enemies,
     };
   }
 
@@ -310,6 +351,7 @@ export class WorldGenerator {
       vehicles,
       riverItems: [],
       coins,
+      enemies: [],
     };
   }
 
@@ -356,6 +398,7 @@ export class WorldGenerator {
       vehicles: [],
       riverItems: [],
       coins,
+      enemies: [],
       train,
     };
   }
@@ -423,6 +466,7 @@ export class WorldGenerator {
         vehicles: [],
         riverItems,
         coins,
+        enemies: [],
         hasLilyPads: true,
       };
     }
@@ -474,6 +518,7 @@ export class WorldGenerator {
       vehicles: [],
       riverItems,
       coins,
+      enemies: [],
       hasLilyPads: false,
     };
   }

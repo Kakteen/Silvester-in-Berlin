@@ -150,7 +150,7 @@ export default function App() {
           gameOverTimerRef.current = window.setTimeout(() => {
             gameOverTimerRef.current = null;
             syncSnapshotFromSim('gameover', isNewBest);
-          }, 950);
+          }, 1050);
         } else {
           syncSnapshotFromSim('gameover', isNewBest);
         }

@@ -1,16 +1,16 @@
-# Strata Hop
+# Silvester in Berlin
 
-**Strata Hop** is an original, browser-based 3D endless hopping arcade game built with TypeScript, Three.js, Vite, and Web Audio API. Hop across sunlit meadows, multi-lane roads, high-speed railway crossings with warning signals, and rushing rivers with drifting logs and lily pads.
+**Silvester in Berlin** is an original, browser-based 3D endless Berlin-Kiez hopping arcade game built with TypeScript, Three.js, Vite, and Web Audio API. Hop across Kiez sidewalks with Spätis and Altpapier bins, multi-lane roads, high-speed tram crossings with warning signals, and canals with drifting logs and lily pads.
 
 ## Features
-- **100% Original IP & Procedural Assets**: Multi-part procedural 3D characters, vehicles, trains, terrain, textures, and Web Audio sound effects with zero external asset dependencies.
-- **Four Dynamic Biomes**:
-  - **Meadows**: Trees and moss-topped boulders as grid obstacles.
+- **100% Original IP & Procedural Assets**: Multi-part procedural 3D voxel characters, vehicles, trams, terrain, textures, and Web Audio sound effects with zero external asset dependencies.
+- **Berlin-Kiez Lanes & Hazards**:
+  - **Kiez Sidewalks**: Trees, Späti kiosks, Altpapier bins, boulders, and aggressive patrolling street foes that chase you when you get close.
   - **Roads**: Cars, vans, and cargo trucks at varying speeds and directions.
-  - **Railways**: Trackside warning beacons and high-speed 3-car express trains.
-  - **Rivers**: Drifting timber logs (ride along with the current) and floating lily pads.
-- **Progression & Skins**: Collect coins along the valley to unlock 5 distinct playable characters (`Pip-01`, `Kora`, `Bram`, `Vega`, `Soli`). High scores and unlocked skins persist in `localStorage`.
-- **Pursuer Mechanic**: Hesitate too long and the Canyon Hawk swoops in.
+  - **Tramways**: Trackside warning beacons and high-speed express trams.
+  - **Canals**: Drifting timber logs (ride along with the current) and floating lily pads.
+- **Playable Characters & Schnapspralinen**: Play as the **Boxendes Känguru** or **Kleinkünstler** and collect **Schnapspralinen** along the street. High scores persist in `localStorage`.
+- **Penguin Pursuer**: Wait too long or retreat too far back and the Penguin rushes in, smoothly freezes the world into snow and ice, grabs you, and drags you away.
 - **Accessibility & Localization**: Automatic German / English language detection (with manual switcher), Reduced Motion mode, mute toggle, auto-pause on tab switch, and high-contrast UI.
 - **PWA Support**: Installable web app with offline caching.
 

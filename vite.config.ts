@@ -24,10 +24,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: base,
-          name: 'Strata Hop',
-          short_name: 'Strata Hop',
+          name: 'Silvester in Berlin',
+          short_name: 'Silvester Berlin',
           description:
-            'Endless 3D voxel-style hopping adventure across sunlit meadows, busy roads, railways, and rivers.',
+            'Endless 3D Berlin-Kiez hopping adventure across sidewalks, busy streets, trams, and canals.',
           theme_color: '#0f172a',
           background_color: '#0f172a',
           display: 'standalone',

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  checkEnemyCollision,
   checkTrainCollision,
   checkVehicleCollision,
   collectCoinsOnTile,
@@ -69,6 +70,7 @@ describe('CollisionSystem', () => {
       vehicles: [{ id: 1, x: 2.0, width: 1.7, kind: 'car', colorIndex: 0 }],
       riverItems: [],
       coins: [],
+      enemies: [],
     };
 
     expect(checkVehicleCollision(2.1, roadLane)).toBe(true);
@@ -86,6 +88,7 @@ describe('CollisionSystem', () => {
       vehicles: [],
       riverItems: [],
       coins: [],
+      enemies: [],
       train: {
         active: false,
         warning: true,
@@ -115,6 +118,7 @@ describe('CollisionSystem', () => {
       vehicles: [],
       riverItems: [{ id: 10, x: 1.0, width: 2.4, kind: 'log' }],
       coins: [],
+      enemies: [],
       hasLilyPads: false,
     };
 
@@ -133,6 +137,7 @@ describe('CollisionSystem', () => {
       vehicles: [],
       riverItems: [],
       coins: [{ id: 1, col: 2, collected: false }],
+      enemies: [],
     };
 
     expect(collectCoinsOnTile(2, lane)).toBe(1);
@@ -156,14 +161,14 @@ describe('GameSimulation', () => {
     expect(sim.score).toBe(1);
     expect(sim.player.row).toBe(1);
 
-    // Waiting 1.4 seconds must not trigger an invisible offscreen death
-    for (let i = 0; i < 60 * 1.4; i++) {
+    // Waiting 3.0 seconds must not trigger an invisible offscreen death
+    for (let i = 0; i < 60 * 3.0; i++) {
       sim.step(1 / 60);
     }
     expect(sim.phase).toBe('playing');
 
-    // Standing idle past 3.2s total -> Penguin ends run
-    for (let i = 0; i < 60 * 2.2; i++) {
+    // Standing idle past 5.6s total -> Penguin ends run
+    for (let i = 0; i < 60 * 3.0; i++) {
       sim.step(1 / 60);
     }
     expect(sim.phase).toBe('gameover');
@@ -248,7 +253,7 @@ describe('GameSimulation', () => {
         : movingLane?.riverItems[0]?.x;
 
     const startZ = sim.player.z;
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 60; i++) {
       sim.step(1 / 60);
     }
     expect(sim.pursuer.freezeProgress).toBeGreaterThan(0.9);
@@ -262,5 +267,42 @@ describe('GameSimulation', () => {
           : movingLane.riverItems[0].x;
       expect(currentMovingX).toBe(initialMovingX);
     }
+  });
+
+  it('activates aggressive street enemies to chase nearby players and triggers enemy Game Over on hit', () => {
+    const sim = new GameSimulation();
+    sim.resetWorld(8080);
+    sim.phase = 'playing';
+
+    const lane1 = sim.lanes.get(1)!;
+    lane1.type = 'grass';
+    lane1.obstacles = [];
+    lane1.enemies = [
+      {
+        id: 777,
+        x: 3.0,
+        direction: 1,
+        speed: 1.2,
+        minX: -4,
+        maxX: 4,
+        chasing: false,
+      },
+    ];
+
+    // Step with player at row 0, x = 0 -> enemy within 2 rows & 5 units chases toward x = 0
+    for (let i = 0; i < 15; i++) {
+      sim.step(1 / 60);
+    }
+    expect(lane1.enemies[0].chasing).toBe(true);
+    expect(lane1.enemies[0].x).toBeLessThan(3.0);
+
+    // Direct contact on the same lane ends run with 'enemy'
+    sim.player.row = 1;
+    sim.player.z = -1;
+    sim.player.x = lane1.enemies[0].x;
+    expect(checkEnemyCollision(sim.player.x, lane1)).toBe(true);
+    sim.step(1 / 60);
+    expect(sim.phase).toBe('gameover');
+    expect(sim.gameOverReason).toBe('enemy');
   });
 });

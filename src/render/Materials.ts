@@ -43,6 +43,7 @@ export interface MaterialPalette {
   signalPole: THREE.MeshStandardMaterial;
   shadowMat: THREE.MeshBasicMaterial;
   waterTexture: THREE.CanvasTexture;
+  iceSheetTexture: THREE.CanvasTexture;
   applyFreeze: (amount: number) => void;
   dispose: () => void;
 }
@@ -189,6 +190,20 @@ function createShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createIceSheetTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  const grad = ctx.createRadialGradient(128, 128, 28, 128, 128, 124);
+  grad.addColorStop(0, 'rgba(240, 249, 255, 0.92)');
+  grad.addColorStop(0.55, 'rgba(186, 230, 253, 0.68)');
+  grad.addColorStop(0.85, 'rgba(125, 211, 252, 0.24)');
+  grad.addColorStop(1, 'rgba(125, 211, 252, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createMaterialPalette(maxAniso: number): MaterialPalette {
   const grassTexLight = createGrassTexture('#7ec850', '#6bb842', maxAniso);
   const grassTexDark = createGrassTexture('#72bd47', '#61aa39', maxAniso);
@@ -196,8 +211,17 @@ export function createMaterialPalette(maxAniso: number): MaterialPalette {
   const waterTex = createWaterTexture(maxAniso);
   const barkTex = createBarkTexture(maxAniso);
   const shadowTex = createShadowTexture();
+  const iceSheetTex = createIceSheetTexture();
 
-  const textures = [grassTexLight, grassTexDark, roadTex, waterTex, barkTex, shadowTex];
+  const textures = [
+    grassTexLight,
+    grassTexDark,
+    roadTex,
+    waterTex,
+    barkTex,
+    shadowTex,
+    iceSheetTex,
+  ];
   const materials: THREE.Material[] = [];
 
   const track = <T extends THREE.Material>(m: T): T => {
@@ -521,6 +545,7 @@ export function createMaterialPalette(maxAniso: number): MaterialPalette {
       }),
     ),
     waterTexture: waterTex,
+    iceSheetTexture: iceSheetTex,
     applyFreeze: () => {},
     dispose: () => {
       textures.forEach((t) => t.dispose());
@@ -714,7 +739,7 @@ export function createMaterialPalette(maxAniso: number): MaterialPalette {
   let lastFreeze = -1;
   palette.applyFreeze = (rawAmount: number) => {
     const amount = Math.max(0, Math.min(1, rawAmount));
-    if (Math.abs(amount - lastFreeze) < 0.004) return;
+    if (Math.abs(amount - lastFreeze) < 0.001) return;
     lastFreeze = amount;
     for (const entry of freezeTargets) {
       entry.mat.color.lerpColors(entry.baseColor, entry.iceColor, amount);
