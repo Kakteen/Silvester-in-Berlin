@@ -253,17 +253,22 @@ export class WorldGenerator {
         }
       }
       if (bestEnd - bestStart >= 2) {
-        const minX = bestStart - 0.15;
-        const maxX = bestEnd + 0.15;
+        const isCartDuo = bestEnd - bestStart >= 3 && this.rng.next() < 0.44;
+        const margin = isCartDuo ? 0.05 : -0.15;
+        const minX = bestStart + margin;
+        const maxX = bestEnd - margin;
         const startX = (minX + maxX) * 0.5;
         enemies.push({
           id: this.nextEntityId++,
           x: startX,
           direction: this.rng.next() < 0.5 ? 1 : -1,
-          speed: this.randRange(1.15, 1.55),
+          speed: this.randRange(0.55, 0.85),
           minX,
           maxX,
           chasing: false,
+          throwCooldown: this.randRange(0.45, 1.35),
+          throwAnim: 0,
+          variant: isCartDuo ? 'cart' : 'solo',
         });
       }
     }

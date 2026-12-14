@@ -7,7 +7,7 @@ export type LaneType = 'grass' | 'road' | 'rail' | 'river';
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
 export type GameOverReason =
-  'collision' | 'drowned' | 'offscreen' | 'pursuer' | 'enemy';
+  'collision' | 'drowned' | 'offscreen' | 'pursuer' | 'enemy' | 'firecracker';
 
 export type ObstacleKind = 'tree' | 'rock' | 'spaeti' | 'altpapier';
 
@@ -52,6 +52,8 @@ export interface CoinItem {
   collected: boolean;
 }
 
+export type StreetEnemyVariant = 'solo' | 'cart';
+
 export interface StreetEnemy {
   id: number;
   x: number;
@@ -60,6 +62,25 @@ export interface StreetEnemy {
   minX: number;
   maxX: number;
   chasing: boolean;
+  throwCooldown: number;
+  throwAnim: number;
+  variant: StreetEnemyVariant;
+}
+
+export interface Firecracker {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  startX: number;
+  startZ: number;
+  targetX: number;
+  targetZ: number;
+  elapsed: number;
+  flightDuration: number;
+  fuseDuration: number;
+  exploded: boolean;
+  blastTimer: number;
 }
 
 export interface TrainState {

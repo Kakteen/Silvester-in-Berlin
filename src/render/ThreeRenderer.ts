@@ -9,6 +9,7 @@ import {
 } from '../types/game';
 import {
   checkEnemyCollision,
+  checkFirecrackerDanger,
   checkTrainCollision,
   checkVehicleCollision,
   findRiverSupport,
@@ -21,6 +22,7 @@ import {
   buildCharacterModel,
   buildCoinModel,
   buildEnemyModel,
+  buildFirecrackerModel,
   buildLilyPadModel,
   buildLogModel,
   buildPenguinModel,
@@ -103,6 +105,10 @@ export class ThreeRenderer {
 
   private keyLight: THREE.DirectionalLight;
   private laneVisuals = new Map<number, LaneVisual>();
+  private firecrackerVisuals = new Map<
+    number,
+    ReturnType<typeof buildFirecrackerModel>
+  >();
   private particles: Particle[] = [];
   private particleMats: THREE.MeshStandardMaterial[] = [];
 
@@ -358,10 +364,11 @@ export class ThreeRenderer {
   public spawnBurst(
     x: number,
     z: number,
-    kind: 'splash' | 'coin' | 'crash' | 'ice',
+    kind: 'splash' | 'coin' | 'crash' | 'ice' | 'explosion',
   ): void {
     const startIdx = kind === 'splash' || kind === 'ice' ? 0 : 18;
-    const count = kind === 'coin' ? 8 : kind === 'ice' ? 18 : 14;
+    const count =
+      kind === 'coin' ? 8 : kind === 'ice' || kind === 'explosion' ? 18 : 14;
     let spawned = 0;
 
     for (let i = startIdx; i < this.particles.length && spawned < count; i++) {
@@ -372,12 +379,16 @@ export class ThreeRenderer {
         p.maxLife =
           kind === 'ice' ? 0.55 + Math.random() * 0.3 : 0.38 + Math.random() * 0.28;
         const angle = Math.random() * Math.PI * 2;
-        const speed = (kind === 'ice' ? 2.4 : 1.6) + Math.random() * 2.8;
+        const speed =
+          (kind === 'explosion' ? 2.8 : kind === 'ice' ? 2.4 : 1.6) +
+          Math.random() * 3.0;
         p.vx = Math.cos(angle) * speed;
         p.vz = Math.sin(angle) * speed;
-        p.vy = 2.6 + Math.random() * 3.2;
+        p.vy = (kind === 'explosion' ? 3.2 : 2.6) + Math.random() * 3.4;
         p.mesh.position.set(x, 0.25, z);
-        p.mesh.scale.setScalar(kind === 'coin' ? 0.11 : kind === 'ice' ? 0.2 : 0.16);
+        p.mesh.scale.setScalar(
+          kind === 'coin' ? 0.11 : kind === 'ice' || kind === 'explosion' ? 0.2 : 0.16,
+        );
         p.mesh.visible = true;
         spawned += 1;
       }
@@ -423,6 +434,7 @@ export class ThreeRenderer {
     }
 
     this.syncLanes(sim, isFrozen ? 0 : dt);
+    this.syncFirecrackers(sim, isFrozen ? 0 : dt);
     this.syncPlayer(sim, dt);
     this.syncMoveIndicators(sim);
     this.syncPenguinAndFreeze(sim, dt);
@@ -600,7 +612,7 @@ export class ThreeRenderer {
 
     const enemies = new Map<number, ReturnType<typeof buildEnemyModel>>();
     for (const enemy of lane.enemies) {
-      const eVis = buildEnemyModel(this.geo);
+      const eVis = buildEnemyModel(this.geo, enemy.variant);
       eVis.group.position.set(enemy.x, 0, 0);
       eVis.group.rotation.y = enemy.direction === 1 ? -Math.PI / 2 : Math.PI / 2;
       group.add(eVis.group);
@@ -633,15 +645,15 @@ export class ThreeRenderer {
   }
 
   private updateLaneVisual(lane: LaneData, visual: LaneVisual, dt: number): void {
-    const spinDelta = lane.speed * dt * 2.4;
     for (const v of lane.vehicles) {
       const mesh = visual.vehicles.get(v.id);
       if (mesh) {
         mesh.position.x = v.x;
-        if (spinDelta > 0) {
+        if (lane.speed > 0 && dt > 0) {
           for (const child of mesh.children) {
             if (child.userData.isWheel) {
-              child.rotation.z -= spinDelta;
+              const radius = (child.userData.wheelRadius as number) || 0.15;
+              child.rotation.z -= (lane.speed * dt) / radius;
             }
           }
         }
@@ -672,28 +684,50 @@ export class ThreeRenderer {
     for (const enemy of lane.enemies) {
       const eVis = visual.enemies.get(enemy.id);
       if (!eVis) continue;
+      const prevX = eVis.group.position.x;
       eVis.group.position.x = enemy.x;
+      const movedDist = Math.abs(enemy.x - prevX);
       const targetRotY = enemy.direction === 1 ? -Math.PI / 2 : Math.PI / 2;
       let diff = targetRotY - eVis.group.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       eVis.group.rotation.y += diff * Math.min(1, dt * 14);
 
-      if (enemy.chasing) {
-        const stride = Math.sin(this.worldElapsed * 18 + enemy.id);
-        eVis.group.position.y = Math.abs(stride) * 0.08;
-        eVis.group.rotation.x = -0.16;
-        eVis.leftArm.rotation.x = -1.15 + stride * 0.38;
-        eVis.rightArm.rotation.x = -1.15 - stride * 0.38;
+      if (eVis.variant === 'cart') {
+        const rollSpin = movedDist / 0.06;
+        for (const wheel of eVis.wheels) {
+          wheel.rotation.x -= rollSpin;
+        }
+        const stride = Math.sin(
+          this.worldElapsed * (enemy.chasing ? 11 : 6) + enemy.id,
+        );
+        eVis.group.position.y = Math.abs(stride) * 0.025;
+        eVis.group.rotation.x = enemy.chasing ? -0.06 : 0;
+        eVis.rightArm.rotation.x = -0.8 + stride * 0.15;
+        eVis.alertBadge.visible = enemy.chasing;
+        if (enemy.chasing) {
+          eVis.alertBadge.position.y = 1.28 + Math.sin(this.worldElapsed * 12) * 0.06;
+        }
+      } else if (enemy.chasing) {
+        const stride = Math.sin(this.worldElapsed * 12 + enemy.id);
+        eVis.group.position.y = Math.abs(stride) * 0.06;
+        eVis.group.rotation.x = -0.12;
+        eVis.leftArm.rotation.x = -0.85 + stride * 0.3;
+        eVis.rightArm.rotation.x = -0.85 - stride * 0.3;
         eVis.alertBadge.visible = true;
         eVis.alertBadge.position.y = 1.24 + Math.sin(this.worldElapsed * 12) * 0.06;
       } else {
-        const walk = Math.sin(this.worldElapsed * 7 + enemy.id);
-        eVis.group.position.y = Math.abs(walk) * 0.03;
+        const walk = Math.sin(this.worldElapsed * 5 + enemy.id);
+        eVis.group.position.y = Math.abs(walk) * 0.025;
         eVis.group.rotation.x = 0;
-        eVis.leftArm.rotation.x = walk * 0.45;
-        eVis.rightArm.rotation.x = -walk * 0.45;
+        eVis.leftArm.rotation.x = walk * 0.35;
+        eVis.rightArm.rotation.x = -walk * 0.35;
         eVis.alertBadge.visible = false;
+      }
+
+      if (enemy.throwAnim > 0) {
+        const throwT = 1 - enemy.throwAnim / 0.38;
+        eVis.rightArm.rotation.x = -2.3 + throwT * 2.6;
       }
     }
 
@@ -705,6 +739,57 @@ export class ThreeRenderer {
       const blink = lane.train.warning && Math.floor(this.worldElapsed * 10) % 2 === 0;
       for (const mat of visual.signalLightMats) {
         mat.emissiveIntensity = blink ? 2.2 : lane.train.active ? 1.4 : 0.1;
+      }
+    }
+  }
+
+  private syncFirecrackers(sim: GameSimulation, dt: number): void {
+    const activeIds = new Set(sim.firecrackers.map((f) => f.id));
+    for (const [id, vis] of this.firecrackerVisuals) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(vis.group);
+        vis.dispose();
+        this.firecrackerVisuals.delete(id);
+      }
+    }
+
+    for (const fc of sim.firecrackers) {
+      let vis = this.firecrackerVisuals.get(fc.id);
+      if (!vis) {
+        vis = buildFirecrackerModel(this.geo);
+        this.scene.add(vis.group);
+        this.firecrackerVisuals.set(fc.id, vis);
+      }
+
+      if (!fc.exploded) {
+        vis.stick.visible = true;
+        vis.stick.position.set(fc.x, fc.y, fc.z);
+        if (fc.elapsed < fc.flightDuration) {
+          vis.stick.rotation.x += dt * 13;
+          vis.stick.rotation.z += dt * 9;
+        } else {
+          vis.stick.rotation.set(0, fc.id * 0.9, 0);
+        }
+
+        const fuseRatio = Math.min(1, fc.elapsed / fc.fuseDuration);
+        const flicker = 0.75 + Math.sin(this.elapsed * 42 + fc.id) * 0.35;
+        vis.sparkMesh.scale.setScalar(0.11 * flicker);
+
+        vis.dangerRing.visible = true;
+        vis.dangerRing.position.set(fc.targetX, 0.042, fc.targetZ);
+        const pulse = 0.85 + fuseRatio * 0.22 + Math.sin(this.elapsed * 18) * 0.07;
+        vis.dangerRing.scale.setScalar(pulse);
+        vis.dangerMat.opacity = 0.3 + fuseRatio * 0.52;
+        vis.blastMesh.visible = false;
+      } else {
+        vis.stick.visible = false;
+        vis.dangerRing.visible = false;
+        const progress = Math.max(0, 1 - fc.blastTimer / 0.55);
+        vis.blastMesh.visible = true;
+        vis.blastMesh.position.set(fc.targetX, 0.35, fc.targetZ);
+        vis.blastMesh.scale.setScalar(0.5 + progress * 1.45);
+        vis.blastMesh.rotation.y += dt * 8;
+        vis.blastMat.opacity = Math.max(0, 1 - progress);
       }
     }
   }
@@ -747,6 +832,10 @@ export class ThreeRenderer {
       this.playerGroup.rotation.x = -0.68;
       this.playerGroup.rotation.z = 0.25;
       this.playerGroup.scale.set(1.05, 0.85, 1.05);
+    } else if (sim.phase === 'gameover' && sim.gameOverReason === 'firecracker') {
+      this.playerGroup.rotation.x = -0.78;
+      this.playerGroup.rotation.z = -0.32;
+      this.playerGroup.scale.set(1.08, 0.8, 1.08);
     } else if (sim.phase === 'gameover' && sim.gameOverReason === 'drowned') {
       this.playerGroup.position.y = -0.45;
       this.playerGroup.scale.set(0.85, 0.85, 0.85);
@@ -755,9 +844,16 @@ export class ThreeRenderer {
       this.playerGroup.scale.set(1, 1 + idleBob, 1);
     }
 
-    // Contact shadow stays on ground below player
+    // Contact shadow stays on ground or log/lilypad surface below player
     const shadowScale = Math.max(0.38, 0.78 - p.y * 0.45);
-    this.playerShadow.position.set(p.x, 0.034, p.z);
+    const activeLane = sim.lanes.get(Math.round(-p.z));
+    const shadowY =
+      p.ridingLogId !== null
+        ? 0.006
+        : activeLane?.type === 'river' && activeLane.hasLilyPads
+          ? -0.015
+          : 0.034;
+    this.playerShadow.position.set(p.x, shadowY, p.z);
     this.playerShadow.scale.set(shadowScale, shadowScale, 1);
     this.playerShadow.visible = !(
       sim.phase === 'gameover' && sim.gameOverReason === 'drowned'
@@ -820,6 +916,9 @@ export class ThreeRenderer {
           lane.train.warning ||
           lane.train.active ||
           checkTrainCollision(cand.col, lane);
+      }
+      if (checkFirecrackerDanger(cand.col, cand.row, sim.firecrackers)) {
+        caution = true;
       }
 
       ring.visible = true;
@@ -991,6 +1090,11 @@ export class ThreeRenderer {
       visual.enemies.forEach((e) => e.dispose());
     }
     this.laneVisuals.clear();
+
+    for (const vis of this.firecrackerVisuals.values()) {
+      vis.dispose();
+    }
+    this.firecrackerVisuals.clear();
 
     this.terrainSlabGeo.dispose();
     this.playableOverlayGeo.dispose();

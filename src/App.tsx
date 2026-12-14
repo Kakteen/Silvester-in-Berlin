@@ -123,6 +123,13 @@ export default function App() {
       onPursuerAlert: () => {
         audio.playPursuerAlert();
       },
+      onFirecrackerThrow: () => {
+        audio.playFirecrackerThrow();
+      },
+      onExplosion: (x, z) => {
+        audio.playExplosion();
+        threeRenderer.spawnBurst(x, z, 'explosion');
+      },
       onScoreChange: (score, runCoins) => {
         setSnapshot((prev) => ({
           ...prev,

@@ -1,4 +1,9 @@
-import { PLAYABLE_HALF_WIDTH, type LaneData, type RiverItem } from '../types/game';
+import {
+  PLAYABLE_HALF_WIDTH,
+  type Firecracker,
+  type LaneData,
+  type RiverItem,
+} from '../types/game';
 
 const PLAYER_HALF_WIDTH = 0.16;
 
@@ -27,7 +32,22 @@ export function checkEnemyCollision(
 ): boolean {
   if (!lane || lane.type !== 'grass' || lane.enemies.length === 0) return false;
   for (const enemy of lane.enemies) {
-    if (Math.abs(playerX - enemy.x) < 0.48) {
+    const halfHit = enemy.variant === 'cart' ? 0.72 : 0.48;
+    if (Math.abs(playerX - enemy.x) < halfHit) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function checkFirecrackerDanger(
+  col: number,
+  row: number,
+  firecrackers: readonly Firecracker[],
+): boolean {
+  const z = -row;
+  for (const fc of firecrackers) {
+    if (!fc.exploded && Math.hypot(col - fc.targetX, z - fc.targetZ) < 0.92) {
       return true;
     }
   }

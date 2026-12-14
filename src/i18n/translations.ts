@@ -91,6 +91,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offscreen: 'Aus dem Sichtfeld getrieben',
       pursuer: 'Vom Pinguin vereist und mitgerissen!',
       enemy: 'Von einem Obdachlosen erwischt!',
+      firecracker: 'Von einem Böller erwischt!',
     },
     skins: {
       kip: { name: 'Boxendes Känguru', tagline: 'Boxhandschuhe & roter Schal' },
@@ -146,6 +147,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       offscreen: 'Carried beyond the map edge',
       pursuer: 'Frozen and swept away by the Penguin!',
       enemy: 'Caught by an aggressive street foe!',
+      firecracker: 'Blasted by a thrown firecracker!',
     },
     skins: {
       kip: { name: 'Boxing Kangaroo', tagline: 'Boxing gloves & red scarf' },

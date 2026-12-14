@@ -5,6 +5,7 @@ import {
   WRAP_LIMIT,
   WRAP_SPAN,
   type Direction,
+  type Firecracker,
   type GameOverReason,
   type GamePhase,
   type LaneData,
@@ -31,6 +32,8 @@ export interface SimulationEvents {
   onTrainWarning?: (row: number) => void;
   onTrainPass?: (row: number) => void;
   onPursuerAlert?: () => void;
+  onFirecrackerThrow?: (x: number, z: number) => void;
+  onExplosion?: (x: number, z: number) => void;
   onGameOver?: (reason: GameOverReason, score: number, runCoins: number) => void;
   onScoreChange?: (score: number, runCoins: number) => void;
 }
@@ -43,6 +46,7 @@ const PURSUER_STRIKE_TIME = 5.6;
 export class GameSimulation {
   private generator = new WorldGenerator();
   public lanes = new Map<number, LaneData>();
+  public firecrackers: Firecracker[] = [];
   public phase: GamePhase = 'menu';
   public player: PlayerState;
   public pursuer: PursuerState;
@@ -53,6 +57,7 @@ export class GameSimulation {
   public reducedMotion = false;
 
   private highestGeneratedRow = -LANES_BEHIND - 1;
+  private nextFirecrackerId = 1;
   private queuedDir: Direction | null = null;
   private idleTimer = 0;
   private alertedPursuer = false;
@@ -100,6 +105,8 @@ export class GameSimulation {
   public resetWorld(seed: number = Date.now()): void {
     this.generator.reset(seed);
     this.lanes.clear();
+    this.firecrackers = [];
+    this.nextFirecrackerId = 1;
     this.highestGeneratedRow = -LANES_BEHIND - 1;
     this.player = this.createInitialPlayer();
     this.pursuer = this.createInitialPursuer();
@@ -234,9 +241,10 @@ export class GameSimulation {
     const isFrozenByPenguin =
       this.phase === 'gameover' && this.gameOverReason === 'pursuer';
 
-    // Freeze traffic, logs, and trams in place when the Frost Penguin freezes the world
+    // Freeze traffic, logs, firecrackers, and trams in place when the Frost Penguin freezes the world
     if (!isFrozenByPenguin) {
       this.updateLanes(dt);
+      this.updateFirecrackers(dt);
     }
 
     if (this.phase !== 'playing') {
@@ -272,27 +280,73 @@ export class GameSimulation {
     for (const lane of this.lanes.values()) {
       if (lane.type === 'grass' && lane.enemies.length > 0) {
         for (const enemy of lane.enemies) {
+          enemy.throwAnim = Math.max(0, enemy.throwAnim - dt);
           const rowDist = Math.abs(this.player.row - lane.row);
           const xDist = Math.abs(this.player.x - enemy.x);
-          const shouldChase = this.phase === 'playing' && rowDist <= 2 && xDist <= 5.0;
+          const shouldChase = this.phase === 'playing' && rowDist <= 3 && xDist <= 5.5;
           enemy.chasing = shouldChase;
+          const throwSlow = enemy.throwAnim > 0 ? 0.45 : 1;
 
           if (shouldChase) {
             if (xDist > 0.08) {
               enemy.direction = this.player.x > enemy.x ? 1 : -1;
             }
-            const chaseSpeed = enemy.speed + 1.85 + Math.min(1.0, lane.row / 150);
+            const chaseSpeed =
+              (enemy.speed + 0.45 + Math.min(0.4, lane.row / 240)) * throwSlow;
             enemy.x += enemy.direction * chaseSpeed * dt;
             if (enemy.x < enemy.minX) enemy.x = enemy.minX;
             if (enemy.x > enemy.maxX) enemy.x = enemy.maxX;
           } else {
-            enemy.x += enemy.direction * enemy.speed * dt;
+            enemy.x += enemy.direction * enemy.speed * throwSlow * dt;
             if (enemy.x <= enemy.minX) {
               enemy.x = enemy.minX;
               enemy.direction = 1;
             } else if (enemy.x >= enemy.maxX) {
               enemy.x = enemy.maxX;
               enemy.direction = -1;
+            }
+          }
+
+          // Throw Böller (firecrackers) when player is nearby
+          if (
+            this.phase === 'playing' &&
+            rowDist <= 4 &&
+            xDist <= 6.2 &&
+            xDist >= 0.65
+          ) {
+            enemy.throwCooldown -= dt;
+            if (enemy.throwCooldown <= 0) {
+              if (xDist > 0.08) {
+                enemy.direction = this.player.x > enemy.x ? 1 : -1;
+              }
+              enemy.throwCooldown = 2.15 + (enemy.id % 5) * 0.22;
+              enemy.throwAnim = 0.38;
+              const rawTargetX = Math.max(
+                -PLAYABLE_HALF_WIDTH,
+                Math.min(PLAYABLE_HALF_WIDTH, Math.round(this.player.x)),
+              );
+              const targetX = rawTargetX === 0 ? 0 : rawTargetX;
+              const targetRow = Math.max(0, this.player.row);
+              const targetZ = targetRow === 0 ? 0 : -targetRow;
+              const launchX =
+                enemy.variant === 'cart' ? enemy.x + enemy.direction * 0.24 : enemy.x;
+              const launchY = enemy.variant === 'cart' ? 0.72 : 0.62;
+              this.firecrackers.push({
+                id: this.nextFirecrackerId++,
+                x: launchX,
+                y: launchY,
+                z: -lane.row,
+                startX: launchX,
+                startZ: -lane.row,
+                targetX,
+                targetZ,
+                elapsed: 0,
+                flightDuration: 0.52,
+                fuseDuration: 1.15,
+                exploded: false,
+                blastTimer: 0,
+              });
+              this.events.onFirecrackerThrow?.(launchX, -lane.row);
             }
           }
         }
@@ -354,6 +408,48 @@ export class GameSimulation {
     }
   }
 
+  private updateFirecrackers(dt: number): void {
+    const minKeepZ = -(Math.floor(this.cameraRow) - LANES_BEHIND);
+    for (let i = this.firecrackers.length - 1; i >= 0; i--) {
+      const fc = this.firecrackers[i];
+      if (!fc.exploded) {
+        fc.elapsed += dt;
+        if (fc.elapsed < fc.flightDuration) {
+          const t = fc.elapsed / fc.flightDuration;
+          fc.x = fc.startX + (fc.targetX - fc.startX) * t;
+          fc.z = fc.startZ + (fc.targetZ - fc.startZ) * t;
+          fc.y = 0.62 * (1 - t) + 0.08 * t + Math.sin(t * Math.PI) * 1.15;
+        } else {
+          fc.x = fc.targetX;
+          fc.z = fc.targetZ;
+          fc.y = 0.08;
+        }
+
+        if (fc.elapsed >= fc.fuseDuration) {
+          fc.exploded = true;
+          fc.blastTimer = 0.55;
+          this.events.onExplosion?.(fc.targetX, fc.targetZ);
+          if (
+            this.phase === 'playing' &&
+            Math.hypot(this.player.x - fc.targetX, this.player.z - fc.targetZ) < 0.85
+          ) {
+            this.triggerGameOver('firecracker');
+          }
+        }
+      } else {
+        fc.blastTimer -= dt;
+        if (fc.blastTimer <= 0 && this.phase === 'playing') {
+          this.firecrackers.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (fc.z > minKeepZ + 2 && this.phase === 'playing') {
+        this.firecrackers.splice(i, 1);
+      }
+    }
+  }
+
   private updatePlayerHop(dt: number): void {
     if (!this.player.isHopping) return;
 
@@ -397,6 +493,7 @@ export class GameSimulation {
         }
         if (support.item && support.item.kind === 'log') {
           this.player.ridingLogId = support.item.id;
+          this.player.y = 0.025;
         }
       }
 
@@ -415,9 +512,10 @@ export class GameSimulation {
       this.player.hopStartX + (this.player.hopTargetX - this.player.hopStartX) * ease;
     this.player.z =
       this.player.hopStartZ + (this.player.hopTargetZ - this.player.hopStartZ) * ease;
-    this.player.y = this.reducedMotion
+    const hopHeight = this.reducedMotion
       ? 0.08 * Math.sin(t * Math.PI)
       : Math.sin(t * Math.PI) * 0.52;
+    this.player.y = Math.max(hopHeight, 0.025 * (1 - t));
   }
 
   private updateRiverRiding(dt: number): void {
@@ -437,6 +535,7 @@ export class GameSimulation {
       }
       if (support.item && support.item.kind === 'log') {
         this.player.ridingLogId = support.item.id;
+        this.player.y = 0.025;
         this.player.x += lane.direction * lane.speed * dt;
         this.player.col = Math.round(this.player.x);
         // Check coins while drifting across a log lane
@@ -547,7 +646,7 @@ export class GameSimulation {
       this.events.onSplash?.(this.player.x, this.player.z);
     } else if (reason === 'pursuer') {
       this.events.onFreeze?.(this.player.x, this.player.z);
-    } else {
+    } else if (reason !== 'firecracker') {
       this.events.onCrash?.(this.player.x, this.player.z);
     }
 

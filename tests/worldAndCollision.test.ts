@@ -269,7 +269,7 @@ describe('GameSimulation', () => {
     }
   });
 
-  it('activates aggressive street enemies to chase nearby players and triggers enemy Game Over on hit', () => {
+  it('activates slower street enemies that throw Böller and trigger firecracker or contact Game Over', () => {
     const sim = new GameSimulation();
     sim.resetWorld(8080);
     sim.phase = 'playing';
@@ -282,27 +282,79 @@ describe('GameSimulation', () => {
         id: 777,
         x: 3.0,
         direction: 1,
-        speed: 1.2,
+        speed: 0.7,
         minX: -4,
         maxX: 4,
         chasing: false,
+        throwCooldown: 0.1,
+        throwAnim: 0,
+        variant: 'solo',
       },
     ];
 
-    // Step with player at row 0, x = 0 -> enemy within 2 rows & 5 units chases toward x = 0
+    // Step with player at row 0, x = 0 -> enemy chases slowly and throws a Böller
     for (let i = 0; i < 15; i++) {
       sim.step(1 / 60);
     }
     expect(lane1.enemies[0].chasing).toBe(true);
     expect(lane1.enemies[0].x).toBeLessThan(3.0);
+    expect(lane1.enemies[0].x).toBeGreaterThan(2.5);
+    expect(sim.firecrackers.length).toBe(1);
+    expect(sim.firecrackers[0].targetX).toBe(0);
+    expect(sim.firecrackers[0].targetZ).toBe(0);
 
-    // Direct contact on the same lane ends run with 'enemy'
+    // Waiting on the targeted tile until fuse expires triggers firecracker Game Over
+    for (let i = 0; i < 80; i++) {
+      sim.step(1 / 60);
+    }
+    expect(sim.phase).toBe('gameover');
+    expect(sim.gameOverReason).toBe('firecracker');
+  });
+
+  it('triggers enemy Game Over on direct contact with solo or shopping-cart duo enemies', () => {
+    const sim = new GameSimulation();
+    sim.resetWorld(8081);
+    sim.phase = 'playing';
+
+    const lane1 = sim.lanes.get(1)!;
+    lane1.type = 'grass';
+    lane1.obstacles = [];
+    lane1.enemies = [
+      {
+        id: 778,
+        x: 0.65,
+        direction: 1,
+        speed: 0.7,
+        minX: -4,
+        maxX: 4,
+        chasing: true,
+        throwCooldown: 3.0,
+        throwAnim: 0,
+        variant: 'cart',
+      },
+    ];
+
     sim.player.row = 1;
     sim.player.z = -1;
-    sim.player.x = lane1.enemies[0].x;
+    sim.player.x = 0.05;
     expect(checkEnemyCollision(sim.player.x, lane1)).toBe(true);
     sim.step(1 / 60);
     expect(sim.phase).toBe('gameover');
     expect(sim.gameOverReason).toBe('enemy');
+  });
+
+  it('spawns both solo enemies and shopping-cart duos across grass stretches', () => {
+    const gen = new WorldGenerator(2027);
+    let soloCount = 0;
+    let cartCount = 0;
+    for (let row = 0; row < 250; row++) {
+      const lane = gen.generateLane(row);
+      for (const e of lane.enemies) {
+        if (e.variant === 'cart') cartCount++;
+        else soloCount++;
+      }
+    }
+    expect(soloCount).toBeGreaterThan(0);
+    expect(cartCount).toBeGreaterThan(0);
   });
 });
