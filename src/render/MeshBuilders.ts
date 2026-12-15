@@ -823,28 +823,115 @@ export function buildTrainModel(
   return group;
 }
 
+export interface SignalBeaconVisual {
+  group: THREE.Group;
+  redMat: THREE.MeshStandardMaterial;
+  greenMat: THREE.MeshStandardMaterial;
+  redMesh: THREE.Mesh;
+  dispose: () => void;
+}
+
 export function buildSignalBeacon(
   geo: SharedGeometries,
   palette: MaterialPalette,
-): { group: THREE.Group; lightMat: THREE.MeshStandardMaterial } {
+): SignalBeaconVisual {
   const group = new THREE.Group();
-  const lightMat = new THREE.MeshStandardMaterial({
-    color: 0xdc2626,
-    emissive: 0xef4444,
-    emissiveIntensity: 0.2,
+  const housingMat = new THREE.MeshStandardMaterial({
+    color: 0x262933,
+    roughness: 0.65,
+    flatShading: true,
+  });
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: 0xf6c945,
+    roughness: 0.45,
+    flatShading: true,
+  });
+  const redMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xff2222,
+    emissiveIntensity: 0.15,
+    roughness: 0.2,
+  });
+  const greenMat = new THREE.MeshStandardMaterial({
+    color: 0x22c55e,
+    emissive: 0x22c55e,
+    emissiveIntensity: 1.1,
     roughness: 0.25,
   });
 
+  // Base plate + tall striped pole
   addVoxelBox(
     group,
     geo,
     palette.signalPole,
     palette.outline,
-    [0, 0.5, 0],
-    [0.1, 1.0, 0.1],
+    [0, 0.04, 0],
+    [0.24, 0.08, 0.24],
   );
-  addVoxelBox(group, geo, lightMat, palette.outline, [0, 1.06, 0], [0.24, 0.24, 0.22]);
-  return { group, lightMat };
+  addVoxelBox(
+    group,
+    geo,
+    palette.signalPole,
+    palette.outline,
+    [0, 0.54, 0],
+    [0.11, 1.0, 0.11],
+  );
+  addVoxelBox(group, geo, stripeMat, palette.outline, [0, 0.56, 0], [0.13, 0.18, 0.13]);
+
+  // Signal housing + visor hood facing camera (+Z & isometric front-right)
+  addVoxelBox(
+    group,
+    geo,
+    housingMat,
+    palette.outline,
+    [0, 1.14, 0],
+    [0.34, 0.58, 0.24],
+  );
+  addVoxelBox(
+    group,
+    geo,
+    housingMat,
+    palette.outline,
+    [0, 1.44, 0.05],
+    [0.38, 0.07, 0.34],
+  );
+
+  // Top red warning lamp (protrudes slightly front & back so it's readable from every angle)
+  const redMesh = addVoxelBox(
+    group,
+    geo,
+    redMat,
+    palette.outline,
+    [0, 1.27, 0.02],
+    [0.24, 0.22, 0.27],
+    [0, 0, 0],
+    false,
+  );
+
+  // Bottom green safe lamp
+  addVoxelBox(
+    group,
+    geo,
+    greenMat,
+    palette.outline,
+    [0, 0.99, 0.02],
+    [0.18, 0.18, 0.25],
+    [0, 0, 0],
+    false,
+  );
+
+  return {
+    group,
+    redMat,
+    greenMat,
+    redMesh,
+    dispose: () => {
+      housingMat.dispose();
+      stripeMat.dispose();
+      redMat.dispose();
+      greenMat.dispose();
+    },
+  };
 }
 
 export function buildLogModel(

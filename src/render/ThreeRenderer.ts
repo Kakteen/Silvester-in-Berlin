@@ -34,6 +34,7 @@ import {
   buildVehicleModel,
   createSharedGeometries,
   type SharedGeometries,
+  type SignalBeaconVisual,
 } from './MeshBuilders';
 
 interface Particle {
@@ -55,7 +56,7 @@ interface LaneVisual {
   coins: Map<number, THREE.Group>;
   enemies: Map<number, ReturnType<typeof buildEnemyModel>>;
   trainGroup?: THREE.Group;
-  signalLightMats: THREE.MeshStandardMaterial[];
+  signalBeacons: SignalBeaconVisual[];
 }
 
 const _camTarget = new THREE.Vector3();
@@ -450,7 +451,7 @@ export class ThreeRenderer {
       const currentLane = sim.lanes.get(row);
       if (!currentLane || currentLane !== visual.laneRef) {
         this.scene.remove(visual.group);
-        visual.signalLightMats.forEach((m) => m.dispose());
+        visual.signalBeacons.forEach((b) => b.dispose());
         visual.enemies.forEach((e) => e.dispose());
         this.laneVisuals.delete(row);
       }
@@ -471,7 +472,7 @@ export class ThreeRenderer {
   private createLaneVisual(lane: LaneData): LaneVisual {
     const group = new THREE.Group();
     group.position.set(0, 0, -lane.row);
-    const signalLightMats: THREE.MeshStandardMaterial[] = [];
+    const signalBeacons: SignalBeaconVisual[] = [];
 
     if (lane.type === 'grass') {
       const mat =
@@ -551,12 +552,12 @@ export class ThreeRenderer {
       railB.position.set(0, 0.03, 0.22);
       group.add(railA, railB);
 
-      // Trackside warning signals at edges of playable zone
-      for (const sx of [-PLAYABLE_HALF_WIDTH - 0.85, PLAYABLE_HALF_WIDTH + 0.85]) {
+      // Central trackside warning signals flanking the main corridor so they stay clearly visible
+      for (const sx of [-2.5, 2.5]) {
         const sig = buildSignalBeacon(this.geo, this.palette);
-        sig.group.position.set(sx, 0, 0.34);
+        sig.group.position.set(sx, 0, 0.48);
         group.add(sig.group);
-        signalLightMats.push(sig.lightMat);
+        signalBeacons.push(sig);
       }
     } else if (lane.type === 'river') {
       const slab = new THREE.Mesh(this.terrainSlabGeo, this.palette.water);
@@ -640,7 +641,7 @@ export class ThreeRenderer {
       coins,
       enemies,
       trainGroup,
-      signalLightMats,
+      signalBeacons,
     };
   }
 
@@ -737,8 +738,25 @@ export class ThreeRenderer {
         visual.trainGroup.position.x = lane.train.x;
       }
       const blink = lane.train.warning && Math.floor(this.worldElapsed * 10) % 2 === 0;
-      for (const mat of visual.signalLightMats) {
-        mat.emissiveIntensity = blink ? 2.2 : lane.train.active ? 1.4 : 0.1;
+      const danger = lane.train.warning || lane.train.active;
+      for (const beacon of visual.signalBeacons) {
+        if (lane.train.active) {
+          beacon.redMat.emissiveIntensity = 2.6;
+          beacon.greenMat.emissiveIntensity = 0.04;
+          beacon.redMesh.scale.set(0.26, 0.24, 0.29);
+        } else if (lane.train.warning) {
+          beacon.redMat.emissiveIntensity = blink ? 3.4 : 0.25;
+          beacon.greenMat.emissiveIntensity = 0.04;
+          beacon.redMesh.scale.set(
+            blink ? 0.29 : 0.23,
+            blink ? 0.27 : 0.21,
+            blink ? 0.32 : 0.26,
+          );
+        } else {
+          beacon.redMat.emissiveIntensity = 0.05;
+          beacon.greenMat.emissiveIntensity = danger ? 0.04 : 1.25;
+          beacon.redMesh.scale.set(0.24, 0.22, 0.27);
+        }
       }
     }
   }
@@ -1086,7 +1104,7 @@ export class ThreeRenderer {
     this.particleMats.forEach((m) => m.dispose());
 
     for (const visual of this.laneVisuals.values()) {
-      visual.signalLightMats.forEach((m) => m.dispose());
+      visual.signalBeacons.forEach((b) => b.dispose());
       visual.enemies.forEach((e) => e.dispose());
     }
     this.laneVisuals.clear();

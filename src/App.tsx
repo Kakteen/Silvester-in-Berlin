@@ -390,8 +390,8 @@ export default function App() {
       )}
 
       {!isOnline && (
-        <div className="pointer-events-none fixed bottom-3 left-3 z-40 flex items-center gap-2 rounded-lg border border-amber-400/30 bg-slate-950/90 px-3 py-1.5 text-xs font-medium text-amber-200 shadow-lg">
-          <WifiOff className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+        <div className="pointer-events-none fixed bottom-3 left-3 z-40 flex items-center gap-2 rounded-lg border-[2.5px] border-[#1a1715] bg-[#fdf3dd] px-3 py-1.5 text-xs font-bold text-[#1a1715] shadow-[0_3px_0_#1a1715]">
+          <WifiOff className="h-3.5 w-3.5 text-[#d97706]" aria-hidden="true" />
           <span>{t.offlineNotice}</span>
         </div>
       )}
